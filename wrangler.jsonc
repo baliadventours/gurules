@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "pr-pintar",
+  "name": "gurules",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -16,8 +16,7 @@
     "run_worker_first": ["/api/*"]
   },
 
-  // Auto-provisioned by the One-Click "Deploy to Cloudflare" button
-  // Leave database_id empty in template repos so Cloudflare creates & injects your D1 ID automatically.
+  // Auto-provisioned by Cloudflare Workers Builds / Wrangler deploy
   "d1_databases": [
     {
       "binding": "DB",
@@ -26,11 +25,10 @@
     }
   ],
 
-  // Auto-provisioned R2 bucket for homework question photos
+  // Omit bucket_name so Wrangler auto-provisions the R2 bucket automatically on first deploy
   "r2_buckets": [
     {
-      "binding": "IMAGES_BUCKET",
-      "bucket_name": "pr-pintar-images"
+      "binding": "IMAGES_BUCKET"
     }
   ],
 
