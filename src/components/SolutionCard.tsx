@@ -7,6 +7,7 @@ import {
   Send,
   XCircle,
 } from 'lucide-react';
+import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession, StudentProfile } from '../shared/types.ts';
 
 interface SolutionCardProps {
@@ -154,7 +155,9 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             Soal yang lagi kita bahas
           </p>
           <p className="mt-1.5 whitespace-pre-wrap text-base leading-relaxed text-[#17253B]">
-            {answer.detectedQuestion || session.questionText || 'Soal dari foto yang kamu kirim'}
+            {formatReadableMath(
+              answer.detectedQuestion || session.questionText || 'Soal dari foto yang kamu kirim'
+            )}
           </p>
         </div>
       </section>
@@ -165,11 +168,11 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           Jawaban cepatnya
         </p>
         <p className="mt-1.5 whitespace-pre-wrap font-display text-xl font-bold leading-snug text-[#17253B] sm:text-2xl">
-          {answer.shortAnswer}
+          {formatReadableMath(answer.shortAnswer)}
         </p>
         {answer.conceptSummary && (
           <p className="mt-3 text-sm leading-relaxed text-[#334155]">
-            {answer.conceptSummary}
+            {formatReadableMath(answer.conceptSummary)}
           </p>
         )}
       </section>
@@ -186,7 +189,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                 key={`${idx}-${formula.slice(0, 12)}`}
                 className="overflow-x-auto font-mono text-sm leading-relaxed text-[#1D4ED8] sm:text-[15px]"
               >
-                {formula}
+                {formatReadableMath(formula)}
               </p>
             ))}
           </div>
@@ -209,10 +212,10 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   </span>
                   <div className="min-w-0 flex-1">
                     <h4 className="font-display text-base font-bold text-[#17253B]">
-                      {step.title}
+                      {formatReadableMath(step.title)}
                     </h4>
                     <p className="mt-1.5 whitespace-pre-wrap text-[15px] leading-relaxed text-[#334155]">
-                      {step.explanation}
+                      {formatReadableMath(step.explanation)}
                     </p>
                   </div>
                 </li>
@@ -229,7 +232,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             Trik biar gampang inget
           </p>
           <p className="mt-1.5 text-sm leading-relaxed text-[#78350F]">
-            {answer.tutorTip}
+            {formatReadableMath(answer.tutorTip)}
           </p>
         </section>
       )}
@@ -244,7 +247,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             </h3>
           </div>
           <p className="mt-2 text-[15px] leading-relaxed text-[#17253B]">
-            {practice.question}
+            {formatReadableMath(practice.question)}
           </p>
           <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
             {practice.options.map((opt, idx) => {
@@ -275,7 +278,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   onClick={() => setSelectedOption(opt)}
                   className={buttonClasses}
                 >
-                  <span>{opt}</span>
+                  <span>{formatReadableMath(opt)}</span>
                   {showFeedback && isCorrect && (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-[#059669]" />
                   )}
@@ -291,10 +294,10 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
               <p className="font-bold text-[#17253B]">
                 {isOptionCorrect(selectedOption)
                   ? 'Mantap, bener banget!'
-                  : `Hampir! Jawaban yang pas: ${practice.correctAnswer}.`}
+                  : `Hampir! Jawaban yang pas: ${formatReadableMath(practice.correctAnswer)}.`}
               </p>
               {practice.explanation && (
-                <p className="mt-1">{practice.explanation}</p>
+                <p className="mt-1">{formatReadableMath(practice.explanation)}</p>
               )}
             </div>
           )}
@@ -318,7 +321,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   {student.name}: {entry.question}
                 </p>
                 <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#334155]">
-                  {entry.answer}
+                  {formatReadableMath(entry.answer)}
                 </p>
               </div>
             ))}

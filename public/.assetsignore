@@ -1,5 +1,6 @@
 # Exclude only unrelated large chat video attachments; keep image_161cbfa6.png deployed
 assets/aistudio/*.mp4
 assets/aistudio/IMG_*.png
+assets/aistudio/IMG_*.PNG
 assets/aistudio/image_e7d408a5.png
 assets/aistudio/image_fb8c8d70.png

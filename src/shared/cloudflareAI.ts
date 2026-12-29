@@ -1,3 +1,4 @@
+import { formatReadableMath } from './formatMath.ts';
 import type { FollowUpEntry, HomeworkAnswer, StudentProfile } from './types.ts';
 
 export interface CloudflareAIEnv {
@@ -87,8 +88,8 @@ function normalizeAnswer(
           const s = item as Record<string, unknown>;
           return {
             stepNumber: Number(s.stepNumber) || idx + 1,
-            title: String(s.title || `Langkah ${idx + 1}`).trim(),
-            explanation: String(s.explanation || '').trim(),
+            title: formatReadableMath(String(s.title || `Langkah ${idx + 1}`).trim()),
+            explanation: formatReadableMath(String(s.explanation || '').trim()),
           };
         }
         return null;
@@ -98,50 +99,56 @@ function normalizeAnswer(
       );
 
     const formulas = Array.isArray(parsed.formulas)
-      ? parsed.formulas.map((f) => String(f).trim()).filter(Boolean)
+      ? parsed.formulas.map((f) => formatReadableMath(String(f).trim())).filter(Boolean)
       : [];
 
     let practice: HomeworkAnswer['practice'] = undefined;
     if (parsed.practice && typeof parsed.practice === 'object') {
       const p = parsed.practice as Record<string, unknown>;
       const options = Array.isArray(p.options)
-        ? p.options.map((o) => String(o).trim()).filter(Boolean)
+        ? p.options.map((o) => formatReadableMath(String(o).trim())).filter(Boolean)
         : [];
       if (p.question && options.length >= 2 && p.correctAnswer) {
         practice = {
-          question: String(p.question).trim(),
+          question: formatReadableMath(String(p.question).trim()),
           options: options.slice(0, 4),
-          correctAnswer: String(p.correctAnswer).trim(),
-          explanation: String(p.explanation || '').trim(),
+          correctAnswer: formatReadableMath(String(p.correctAnswer).trim()),
+          explanation: formatReadableMath(String(p.explanation || '').trim()),
         };
       }
     }
 
     return {
-      detectedQuestion: String(parsed.detectedQuestion || fallbackQuestion || 'Soal dari foto kamu').trim(),
+      detectedQuestion: formatReadableMath(
+        String(parsed.detectedQuestion || fallbackQuestion || 'Soal dari foto kamu').trim()
+      ),
       subject: String(parsed.subject || subject).trim(),
-      shortAnswer: String(parsed.shortAnswer || 'Yuk cek langkah penyelesaiannya di bawah ya!').trim(),
-      conceptSummary: String(parsed.conceptSummary || '').trim(),
+      shortAnswer: formatReadableMath(
+        String(parsed.shortAnswer || 'Yuk cek langkah penyelesaiannya di bawah ya!').trim()
+      ),
+      conceptSummary: formatReadableMath(String(parsed.conceptSummary || '').trim()),
       formulas,
       steps:
         steps.length > 0
           ? steps
-          : [{ stepNumber: 1, title: 'Cara Ngerjainnya', explanation: rawText.trim() }],
-      tutorTip: String(
-        parsed.tutorTip || 'Coba tutup dulu jawabannya terus tes kerjain ulang — dijamin langsung nempel!'
-      ).trim(),
+          : [{ stepNumber: 1, title: 'Cara Ngerjainnya', explanation: formatReadableMath(rawText.trim()) }],
+      tutorTip: formatReadableMath(
+        String(
+          parsed.tutorTip || 'Coba tutup dulu jawabannya terus tes kerjain ulang — dijamin langsung nempel!'
+        ).trim()
+      ),
       practice,
     };
   }
 
-  const cleaned = rawText.trim();
+  const cleaned = formatReadableMath(rawText.trim());
   const paragraphs = cleaned
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
 
   return {
-    detectedQuestion: fallbackQuestion || 'Soal dari foto yang kamu kirim',
+    detectedQuestion: formatReadableMath(fallbackQuestion || 'Soal dari foto yang kamu kirim'),
     subject,
     shortAnswer: paragraphs[0]?.slice(0, 220) || 'Pembahasannya udah siap di bawah ya!',
     conceptSummary: '',
@@ -157,26 +164,28 @@ function normalizeAnswer(
 
 function buildSystemPrompt(student: StudentProfile, subject: string): string {
   return [
-    `Kamu adalah kakak tutor PR yang asik, santai, sabar, dan ramah untuk pelajar Indonesia bernama ${student.name}.`,
+    `Kamu adalah kakak tutor PR yang teliti, asik, santai, dan ramah untuk pelajar Indonesia bernama ${student.name}.`,
     `Profil siswa: ${student.gradeLabel} (Kurikulum Merdeka, ${student.fase}).`,
     `Mata pelajaran: ${subject}.`,
-    `Gaya bahasa WAJIB:`,
-    `- Pakai bahasa Indonesia yang ringan, santai, gaya anak muda yang sopan dan akrab.`,
-    `- Jelaskan padat, jelas, langsung ke inti (maksimal 3-4 langkah singkat agar cepat dibaca).`,
-    `- Tetap 100% akurat secara hitungan, konsep, dan sesuai level ${student.gradeLabel}.`,
+    `ATURAN AKURASI & FORMAT (WAJIB):`,
+    `1. Hitung dan verifikasi dulu jawaban yang 100% BENAR secara matematis/konsep (periksa tanda negatif/positif, perkalian, dan pangkat dengan sangat teliti).`,
+    `2. Jika soal berupa pilihan ganda (a/b/c/d/e), cocokkan hasil hitunganmu SECARA KETAT dengan isi opsi yang tertulis di soal. DILARANG KERAS mengarang atau mengubah isi opsi! Jika ternyata TIDAK ADA opsi yang cocok karena salah ketik/typo pada soal, tulis jawaban matematis yang benar di shortAnswer lalu jelaskan dengan jujur bahwa ada typo pada pilihan soal.`,
+    `3. Jika di foto ada lebih dari 1 nomor soal dan siswa tidak menyebut nomor tertentu, kerjakan soal utama yang paling lengkap terlihat lalu sebutkan singkat di tutorTip jika ada soal lain.`,
+    `4. DILARANG memakai simbol LaTeX seperti $, $$, \\frac, \\times, ^2. Selalu tulis matematika dengan Unicode rapi yang langsung enak dibaca: ², ³, ×, ÷, √, ±, ≤, ≥, ≠ (contoh: (-2y - 3)² = 4y² + 12y + 9).`,
+    `5. Pakai bahasa Indonesia santai, ringan, mudah dipahami anak sekolah, padat (maksimal 3-4 langkah singkat).`,
     `Kembalikan HANYA JSON valid (tanpa teks lain di luar JSON):`,
     `{`,
-    `  "detectedQuestion": "teks soal singkat yang terbaca dari input atau foto",`,
+    `  "detectedQuestion": "teks soal yang dibahas (bersih tanpa simbol $)",`,
     `  "subject": "${subject}",`,
-    `  "shortAnswer": "jawaban akhir yang singkat dan langsung ketemu",`,
+    `  "shortAnswer": "jawaban akhir yang akurat & langsung ketemu (tanpa simbol $)",`,
     `  "conceptSummary": "1 kalimat santai inti materinya",`,
-    `  "formulas": ["rumus kunci jika ada"],`,
+    `  "formulas": ["rumus kunci dengan simbol Unicode rapi"],`,
     `  "steps": [`,
-    `    { "stepNumber": 1, "title": "judul singkat", "explanation": "penjelasan ringan & ringkas" }`,
+    `    { "stepNumber": 1, "title": "judul singkat", "explanation": "penjelasan ringan & akurat" }`,
     `  ],`,
     `  "tutorTip": "1 trik singkat biar gampang ingat",`,
     `  "practice": {`,
-    `    "question": "1 soal latihan singkat mirip",`,
+    `    "question": "1 soal latihan singkat mirip (tanpa simbol $)",`,
     `    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],`,
     `    "correctAnswer": "A. ...",`,
     `    "explanation": "1 kalimat alasan opsi benar"`,
@@ -247,14 +256,16 @@ async function invokeCloudflareModel(
     role: 'system' | 'user' | 'assistant';
     content: string | Array<Record<string, unknown>>;
   }>,
-  options: { maxTokens: number; timeoutMs: number }
+  options: { maxTokens: number; timeoutMs: number; temperature?: number }
 ): Promise<string> {
+  const temperature = options.temperature ?? 0.2;
+
   if (env.AI && typeof env.AI.run === 'function') {
     const result = await withTimeout(
       env.AI.run(model, {
         messages,
         max_tokens: options.maxTokens,
-        temperature: 0.25,
+        temperature,
       }),
       options.timeoutMs,
       'Cloudflare Workers AI'
@@ -285,7 +296,7 @@ async function invokeCloudflareModel(
         model,
         messages,
         max_tokens: options.maxTokens,
-        temperature: 0.25,
+        temperature,
       }),
     });
   } catch (err) {
@@ -313,7 +324,7 @@ async function runCloudflareChat(
     role: 'system' | 'user' | 'assistant';
     content: string | Array<Record<string, unknown>>;
   }>,
-  options: { isVision: boolean; maxTokens: number }
+  options: { isVision: boolean; maxTokens: number; temperature?: number }
 ): Promise<{ text: string; modelUsed: string }> {
   const candidates = options.isVision
     ? Array.from(new Set([model, FALLBACK_VISION_MODEL, DEFAULT_VISION_MODEL]))
@@ -323,12 +334,13 @@ async function runCloudflareChat(
 
   for (let i = 0; i < candidates.length; i++) {
     const activeModel = candidates[i];
-    const timeoutMs = options.isVision ? (i === 0 ? 32_000 : 28_000) : 28_000;
+    const timeoutMs = options.isVision ? (i === 0 ? 30_000 : 25_000) : 28_000;
 
     try {
       const text = await invokeCloudflareModel(env, activeModel, messages, {
         maxTokens: options.maxTokens,
         timeoutMs,
+        temperature: options.temperature,
       });
       if (text.trim()) {
         return { text, modelUsed: activeModel };
@@ -342,6 +354,7 @@ async function runCloudflareChat(
           const text = await invokeCloudflareModel(env, activeModel, messages, {
             maxTokens: options.maxTokens,
             timeoutMs,
+            temperature: options.temperature,
           });
           if (text.trim()) {
             return { text, modelUsed: activeModel };
@@ -364,7 +377,7 @@ async function runCloudflareChat(
   const rawMsg = lastError instanceof Error ? lastError.message : String(lastError ?? '');
   if (isRetryableModelError(lastError)) {
     throw new Error(
-      'Server AI lagi padat saat membaca foto soal. Koinmu udah balik otomatis — coba kirim ulang atau foto lebih dekat ke soalnya ya!'
+      'Server AI lagi padat saat membaca foto soal. Koinmu udah balik otomatis — coba kirim ulang atau potong (crop) fotonya lebih dekat ke soalnya ya!'
     );
   }
   throw new Error(rawMsg || 'AI lagi sibuk nih. Tenang, koinmu balik otomatis — coba lagi ya!');
@@ -442,6 +455,53 @@ export interface SolveHomeworkOutput {
   isDemo: boolean;
 }
 
+async function transcribeHomeworkImage(
+  env: CloudflareAIEnv,
+  visionModel: string,
+  imageDataUrl: string,
+  studentNote: string
+): Promise<{ transcript: string; visionModelUsed: string }> {
+  const ocrSystemPrompt = [
+    'Kamu adalah mesin OCR soal sekolah super teliti.',
+    'Tugasmu HANYA menyalin teks dan simbol matematika yang terlihat di foto PERSIS APA ADANYA (verbatim).',
+    'ATURAN KETAT:',
+    '- Salin setiap angka, tanda minus (-), tanda plus (+), pangkat (², ³), pecahan, dan huruf pilihan ganda (a, b, c, d, e) PERSIS seperti tertulis di gambar.',
+    '- JANGAN menyelesaikan soal dan JANGAN mengoreksi typo yang tercetak di soal atau pilihan ganda.',
+    '- Perhatikan baik-baik perbedaan tanda negatif (-) vs positif (+), angka 6 vs 12, dan pangkat kecil (²).',
+    '- Jika ada lebih dari satu soal bernomor, salin semuanya secara rapi sesuai nomornya.',
+    '- Gunakan simbol Unicode rapi (², ³, ×, ÷, √) dan JANGAN pakai simbol $ LaTeX.',
+  ].join('\n');
+
+  const ocrUserText = studentNote
+    ? `Salin teks soal & semua opsi pilihan ganda pada foto ini secara persis apa adanya. Catatan siswa: "${studentNote}".`
+    : 'Salin teks soal & semua opsi pilihan ganda (a, b, c, d, e jika ada) pada foto ini secara persis apa adanya tanpa diubah.';
+
+  const { text, modelUsed } = await runCloudflareChat(
+    env,
+    visionModel,
+    [
+      { role: 'system', content: ocrSystemPrompt },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: ocrUserText },
+          { type: 'image_url', image_url: { url: imageDataUrl } },
+        ],
+      },
+    ],
+    {
+      isVision: true,
+      maxTokens: 480,
+      temperature: 0.0,
+    }
+  );
+
+  return {
+    transcript: formatReadableMath(text.trim()),
+    visionModelUsed: modelUsed,
+  };
+}
+
 export async function solveHomeworkWithCloudflareAI(
   env: CloudflareAIEnv,
   input: SolveHomeworkInput
@@ -450,11 +510,11 @@ export async function solveHomeworkWithCloudflareAI(
   const textModel = env.CLOUDFLARE_TEXT_MODEL?.trim() || DEFAULT_TEXT_MODEL;
   const visionModel = env.CLOUDFLARE_VISION_MODEL?.trim() || DEFAULT_VISION_MODEL;
   const hasImage = Boolean(input.imageDataUrl);
-  const model = hasImage ? visionModel : textModel;
+  const cleanNote = input.questionText.trim();
 
   if (mode === 'demo-preview') {
     return {
-      answer: buildDemoFallbackAnswer(input.student, input.subject, input.questionText, hasImage),
+      answer: buildDemoFallbackAnswer(input.student, input.subject, cleanNote, hasImage),
       modelUsed: 'demo-preview',
       isDemo: true,
     };
@@ -462,36 +522,101 @@ export async function solveHomeworkWithCloudflareAI(
 
   const systemPrompt = buildSystemPrompt(input.student, input.subject);
 
-  const userContent: string | Array<Record<string, unknown>> = hasImage
-    ? [
+  if (hasImage && input.imageDataUrl) {
+    // Stage 1: Dedicated strict OCR pass (temperature 0) for faithful reading of signs, exponents, and options
+    const { transcript, visionModelUsed } = await transcribeHomeworkImage(
+      env,
+      visionModel,
+      input.imageDataUrl,
+      cleanNote
+    );
+
+    // Stage 2: High-accuracy 70B reasoning & strict multiple-choice verification pass
+    const solverPrompt = [
+      `Berikut hasil pembacaan teks persis dari foto soal ${input.subject} milik ${input.student.name}:`,
+      `"""`,
+      transcript,
+      `"""`,
+      cleanNote ? `Catatan tambahan dari siswa: "${cleanNote}"` : '',
+      `Kerjakan soal ini dengan sangat teliti. Verifikasi hitunganmu sebelum membandingkan dengan opsi a/b/c/d/e yang tertulis di atas. Jika tidak ada opsi yang cocok karena typo pada lembar soal, tuliskan jawaban matematis yang benar dan beri tahu siswa soal typo tersebut!`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    try {
+      const { text: rawText, modelUsed: solverModel } = await runCloudflareChat(
+        env,
+        textModel,
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: solverPrompt },
+        ],
         {
-          type: 'text',
-          text: input.questionText.trim()
-            ? `Bacalah soal pada foto ini dengan teliti lalu selesaikan dengan bahasa anak muda yang ringan. Catatan tambahan siswa: ${input.questionText.trim()}`
-            : 'Bacalah soal pada foto ini dengan teliti (jangan mengarang soal lain), lalu jelaskan langkah demi langkah dengan bahasa santai dan gampang dipahami.',
-        },
+          isVision: false,
+          maxTokens: 950,
+          temperature: 0.1,
+        }
+      );
+
+      return {
+        answer: normalizeAnswer(rawText, input.subject, transcript || cleanNote),
+        modelUsed: `${visionModelUsed} -> ${solverModel}`,
+        isDemo: false,
+      };
+    } catch {
+      // Graceful fallback: direct single-pass vision solve if 70B text model had a transient hiccup
+      const { text: rawText, modelUsed } = await runCloudflareChat(
+        env,
+        visionModelUsed,
+        [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: cleanNote
+                  ? `Bacalah soal pada foto ini secara teliti (termasuk tanda minus, pangkat, dan opsi a/b/c/d persis seperti tertulis) lalu selesaikan. Catatan siswa: ${cleanNote}`
+                  : 'Bacalah soal pada foto ini secara teliti (termasuk tanda minus, pangkat, dan opsi a/b/c/d persis seperti tertulis) lalu selesaikan langkah demi langkah.',
+              },
+              { type: 'image_url', image_url: { url: input.imageDataUrl } },
+            ],
+          },
+        ],
         {
-          type: 'image_url',
-          image_url: { url: input.imageDataUrl },
-        },
-      ]
-    : `Bantuin dong jelasin soal ${input.subject} ini langkah demi langkah pakai bahasa yang ringan & gampang nyantol:\n\n${input.questionText.trim()}`;
+          isVision: true,
+          maxTokens: 900,
+          temperature: 0.1,
+        }
+      );
+
+      return {
+        answer: normalizeAnswer(rawText, input.subject, transcript || cleanNote),
+        modelUsed,
+        isDemo: false,
+      };
+    }
+  }
 
   const { text: rawText, modelUsed } = await runCloudflareChat(
     env,
-    model,
+    textModel,
     [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: userContent },
+      {
+        role: 'user',
+        content: `Bantuin dong jelasin soal ${input.subject} ini langkah demi langkah pakai bahasa yang ringan & akurat:\n\n${cleanNote}`,
+      },
     ],
     {
-      isVision: hasImage,
-      maxTokens: hasImage ? 900 : 1000,
+      isVision: false,
+      maxTokens: 1000,
+      temperature: 0.15,
     }
   );
 
   return {
-    answer: normalizeAnswer(rawText, input.subject, input.questionText.trim()),
+    answer: normalizeAnswer(rawText, input.subject, cleanNote),
     modelUsed,
     isDemo: false,
   };
@@ -523,7 +648,7 @@ export async function answerFollowUpWithCloudflareAI(
   const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
     {
       role: 'system',
-      content: `Kamu adalah kakak tutor yang asik dan sabar untuk ${params.student.name} (${params.student.gradeLabel}, ${params.student.fase}). Jawab pertanyaan lanjutan dengan bahasa Indonesia anak muda yang santai, ringan, suportif, nggak kaku, dan langsung bikin ngerti (maksimal 2-3 paragraf pendek). Konteks soal ${params.subject}: "${params.detectedQuestion}". Jawaban sebelumnya: "${params.shortAnswer}".`,
+      content: `Kamu adalah kakak tutor yang asik, teliti, dan sabar untuk ${params.student.name} (${params.student.gradeLabel}, ${params.student.fase}). Jawab pertanyaan lanjutan dengan bahasa Indonesia anak muda yang santai, ringan, suportif, akurat, dan TANPA simbol LaTeX $ (pakai Unicode seperti ², ×, ÷, √). Maksimal 2-3 paragraf pendek. Konteks soal ${params.subject}: "${params.detectedQuestion}". Jawaban sebelumnya: "${params.shortAnswer}".`,
     },
   ];
 
@@ -536,9 +661,12 @@ export async function answerFollowUpWithCloudflareAI(
   const { text: reply, modelUsed } = await runCloudflareChat(env, textModel, messages, {
     isVision: false,
     maxTokens: 600,
+    temperature: 0.2,
   });
   return {
-    answer: reply.trim() || 'Waduh, agak kepotong dikit. Coba ulang pertanyaannya ya!',
+    answer:
+      formatReadableMath(reply.trim()) ||
+      'Waduh, agak kepotong dikit. Coba ulang pertanyaannya ya!',
     modelUsed,
     isDemo: false,
   };

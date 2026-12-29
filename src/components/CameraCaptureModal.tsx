@@ -7,7 +7,7 @@ interface CameraCaptureModalProps {
   onCapture: (dataUrl: string) => void;
 }
 
-const MAX_TARGET_DATA_URL_CHARS = 240_000; // ~180 KB binary image (fast upload + fast Vision AI)
+const MAX_TARGET_DATA_URL_CHARS = 320_000; // ~240 KB binary image (sharp OCR + fast upload)
 
 function renderCanvasToJpeg(
   source: HTMLVideoElement | HTMLImageElement | ImageBitmap,
@@ -31,14 +31,18 @@ function renderCanvasToJpeg(
   if (!ctx) throw new Error('Browser belum dukung pemrosesan gambar.');
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, targetW, targetH);
+  // Mild contrast boost helps math signs (-, +, ²) stand out on paper & screen photos
+  if ('filter' in ctx) {
+    ctx.filter = 'contrast(1.1) brightness(1.02)';
+  }
   ctx.drawImage(source, 0, 0, targetW, targetH);
   return canvas.toDataURL('image/jpeg', quality);
 }
 
 export function compressImageToDataUrl(
   source: HTMLVideoElement | HTMLImageElement | ImageBitmap,
-  maxDimension = 960,
-  initialQuality = 0.78
+  maxDimension = 1152,
+  initialQuality = 0.84
 ): string {
   const srcWidth =
     source instanceof HTMLVideoElement
@@ -57,12 +61,12 @@ export function compressImageToDataUrl(
     throw new Error('Kameranya masih siap-siap nih. Coba sebentar lagi ya!');
   }
 
-  // Adaptive compression keeps text crisp while staying lightweight (~60-180 KB)
+  // Adaptive compression keeps exponents & signs crisp while staying lightweight (~90-240 KB)
   const attempts: Array<{ dim: number; q: number }> = [
     { dim: maxDimension, q: initialQuality },
-    { dim: maxDimension, q: 0.65 },
-    { dim: Math.min(maxDimension, 800), q: 0.58 },
-    { dim: 680, q: 0.52 },
+    { dim: maxDimension, q: 0.74 },
+    { dim: Math.min(maxDimension, 960), q: 0.68 },
+    { dim: 840, q: 0.62 },
   ];
 
   let result = '';
@@ -90,12 +94,12 @@ export async function readAndCompressFile(file: File): Promise<string> {
     try {
       const bitmap = await createImageBitmap(file);
       try {
-        return compressImageToDataUrl(bitmap, 960, 0.78);
+        return compressImageToDataUrl(bitmap, 1152, 0.84);
       } finally {
         bitmap.close();
       }
     } catch {
-      // Fall through to FileReader + HTMLImageElement fallback
+      // Fall through to HTMLImageElement fallback
     }
   }
 
@@ -108,7 +112,7 @@ export async function readAndCompressFile(file: File): Promise<string> {
     };
     img.onload = () => {
       try {
-        const compressed = compressImageToDataUrl(img, 960, 0.78);
+        const compressed = compressImageToDataUrl(img, 1152, 0.84);
         URL.revokeObjectURL(objectUrl);
         resolve(compressed);
       } catch (err) {
@@ -197,7 +201,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const handleSnap = () => {
     if (!videoRef.current || !ready) return;
     try {
-      const dataUrl = compressImageToDataUrl(videoRef.current, 960, 0.78);
+      const dataUrl = compressImageToDataUrl(videoRef.current, 1152, 0.84);
       stopStream();
       onCapture(dataUrl);
       onClose();

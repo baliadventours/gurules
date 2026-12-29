@@ -3,6 +3,7 @@ import {
   Camera,
   ChevronDown,
   Coins,
+  Crop,
   ImagePlus,
   Send,
   Sun,
@@ -14,6 +15,7 @@ import { CameraCaptureModal, readAndCompressFile } from './components/CameraCapt
 import { CoinShopView } from './components/CoinShopView.tsx';
 import { GradePickerModal } from './components/GradePickerModal.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
+import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { SolutionCard } from './components/SolutionCard.tsx';
 import { SOLVE_COST_COINS } from './shared/coins.ts';
@@ -151,6 +153,7 @@ export function App() {
   const [inputMode, setInputMode] = useState<HomeworkInputMode>('text');
   const [questionText, setQuestionText] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [cropSource, setCropSource] = useState<string | null>(null);
   const [imageCompressing, setImageCompressing] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -379,6 +382,7 @@ export function App() {
     try {
       const compressed = await readAndCompressFile(file);
       setImageDataUrl(compressed);
+      setCropSource(compressed);
       setInputMode('upload');
     } catch (err) {
       setInputError(err instanceof Error ? err.message : 'Gagal membaca file gambar.');
@@ -860,8 +864,16 @@ export function App() {
                     <p className="text-sm font-bold text-[#182233]">
                       Foto soal siap · {estimateDataUrlKb(imageDataUrl)} KB
                     </p>
-                    <p className="text-xs text-[#5B6472]">Sudah diperkecil otomatis biar anti-lemot.</p>
+                    <p className="text-xs text-[#5B6472]">Potong pas 1 soal biar bacaannya makin akurat.</p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setCropSource(imageDataUrl)}
+                    className="playful-press inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-[#E7E2D8] bg-white px-3 py-1.5 text-xs font-bold text-[#182233] hover:border-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap"
+                  >
+                    <Crop className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                    Potong
+                  </button>
                   <button
                     type="button"
                     onClick={() => setImageDataUrl(null)}
@@ -882,7 +894,11 @@ export function App() {
                   if (!imageDataUrl) setInputMode('text');
                 }}
                 maxLength={4000}
-                placeholder={activeSubject?.sampleQuestion || 'Ketik soal PR kamu di sini...'}
+                placeholder={
+                  imageDataUrl
+                    ? 'Catatan opsional (misal: kerjakan nomor 2 saja)...'
+                    : activeSubject?.sampleQuestion || 'Ketik soal PR kamu di sini...'
+                }
                 className="mt-3 w-full resize-y rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-4 py-3 text-[15px] leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white"
               />
 
@@ -1058,8 +1074,19 @@ export function App() {
         onClose={() => setCameraOpen(false)}
         onCapture={(dataUrl) => {
           setImageDataUrl(dataUrl);
+          setCropSource(dataUrl);
           setInputMode('camera');
           setInputError(null);
+        }}
+      />
+
+      <ImageCropModal
+        isOpen={Boolean(cropSource)}
+        imageDataUrl={cropSource}
+        onClose={() => setCropSource(null)}
+        onApply={(cropped) => {
+          setImageDataUrl(cropped);
+          setCropSource(null);
         }}
       />
 
