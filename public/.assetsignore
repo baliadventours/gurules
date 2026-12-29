@@ -1,2 +1,2 @@
-# Exclude unrelated AI Studio chat attachments from Cloudflare Workers Static Assets upload
-assets/aistudio/**
+assets/aistudio
+assets/aistudio/*

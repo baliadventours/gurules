@@ -105,7 +105,7 @@ export interface AppHealth {
   ok: boolean;
   runtime: 'cloudflare-worker' | 'node-preview';
   database: 'd1' | 'local-sqlite-store';
-  storage: 'r2' | 'local-disk';
+  storage: 'r2' | 'd1-fallback' | 'local-disk';
   aiConfigured: boolean;
   aiMode: 'binding' | 'rest' | 'demo-preview';
 }

@@ -75,7 +75,8 @@ interface AssetsFetcher {
 
 export interface Env extends CloudflareAIEnv {
   DB: D1Database;
-  IMAGES_BUCKET: R2Bucket;
+  /** Optional R2 bucket — automatically used when bound; falls back to D1 homework_images otherwise */
+  IMAGES_BUCKET?: R2Bucket;
   ASSETS: AssetsFetcher;
   PAYMENT_GATEWAY_KEY?: string;
 }
@@ -188,6 +189,14 @@ async function ensureSchema(db: D1Database): Promise<void> {
       FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_coin_tx_student_created ON coin_transactions (student_id, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS homework_images (
+      image_key TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      data_url TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
+    )`,
   ];
 
   for (const sql of statements) {
@@ -368,7 +377,7 @@ export default {
           ok: true,
           runtime: 'cloudflare-worker',
           database: 'd1',
-          storage: 'r2',
+          storage: env.IMAGES_BUCKET ? 'r2' : 'd1-fallback',
           aiConfigured: aiMode !== 'demo-preview',
           aiMode,
         };
@@ -620,15 +629,35 @@ export default {
           return new Response('Not Found', { status: 404 });
         }
 
-        const object = await env.IMAGES_BUCKET.get(key);
-        if (!object) {
+        if (env.IMAGES_BUCKET) {
+          const object = await env.IMAGES_BUCKET.get(key);
+          if (object) {
+            return new Response(object.body, {
+              status: 200,
+              headers: {
+                'Content-Type': object.httpMetadata?.contentType || owned.image_mime || 'image/jpeg',
+                'Cache-Control': 'private, max-age=86400',
+                'X-Content-Type-Options': 'nosniff',
+              },
+            });
+          }
+        }
+
+        const storedImg = await env.DB.prepare(
+          'SELECT mime_type, data_url FROM homework_images WHERE image_key = ? AND student_id = ? LIMIT 1'
+        )
+          .bind(key, student.id)
+          .first<{ mime_type: string; data_url: string }>();
+
+        if (!storedImg) {
           return new Response('Not Found', { status: 404 });
         }
 
-        return new Response(object.body, {
+        const decoded = validateAndDecodeImageDataUrl(storedImg.data_url);
+        return new Response(new Uint8Array(decoded.bytes), {
           status: 200,
           headers: {
-            'Content-Type': object.httpMetadata?.contentType || owned.image_mime || 'image/jpeg',
+            'Content-Type': storedImg.mime_type || owned.image_mime || 'image/jpeg',
             'Cache-Control': 'private, max-age=86400',
             'X-Content-Type-Options': 'nosniff',
           },
@@ -733,9 +762,18 @@ export default {
             imageMime = decoded.mimeType;
             validatedDataUrl = decoded.dataUrl;
 
-            await env.IMAGES_BUCKET.put(imageKey, decoded.bytes, {
-              httpMetadata: { contentType: decoded.mimeType },
-            });
+            if (env.IMAGES_BUCKET) {
+              await env.IMAGES_BUCKET.put(imageKey, decoded.bytes, {
+                httpMetadata: { contentType: decoded.mimeType },
+              });
+            } else {
+              await env.DB.prepare(
+                `INSERT INTO homework_images (image_key, student_id, mime_type, data_url, created_at)
+                 VALUES (?, ?, ?, ?, ?)`
+              )
+                .bind(imageKey, student.id, decoded.mimeType, decoded.dataUrl, deductNow)
+                .run();
+            }
           } catch (err) {
             const restored = await refundCoins('Koin dikembalikan (foto soal gagal dibaca)');
             return jsonResponse(
@@ -917,7 +955,13 @@ export default {
 
           if (!row) return jsonResponse({ error: 'Sesi PR nggak ketemu.' }, 404);
           if (row.image_key && isValidImageKey(row.image_key)) {
-            await env.IMAGES_BUCKET.delete(row.image_key).catch(() => {});
+            if (env.IMAGES_BUCKET) {
+              await env.IMAGES_BUCKET.delete(row.image_key).catch(() => {});
+            }
+            await env.DB.prepare('DELETE FROM homework_images WHERE image_key = ? AND student_id = ?')
+              .bind(row.image_key, student.id)
+              .run()
+              .catch(() => {});
           }
           await env.DB.prepare('DELETE FROM homework_sessions WHERE id = ? AND student_id = ?')
             .bind(sessionId, student.id)

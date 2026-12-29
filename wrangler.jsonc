@@ -16,7 +16,7 @@
     "run_worker_first": ["/api/*"]
   },
 
-  // Auto-provisioned by Cloudflare Workers Builds / Wrangler deploy
+  // Auto-provisioned D1 SQLite database (stores students, coins, homework, and fallback images)
   "d1_databases": [
     {
       "binding": "DB",
@@ -25,12 +25,17 @@
     }
   ],
 
-  // Omit bucket_name so Wrangler auto-provisions the R2 bucket automatically on first deploy
-  "r2_buckets": [
-    {
-      "binding": "IMAGES_BUCKET"
-    }
-  ],
+  // Optional R2 Bucket for image storage:
+  // Once you create an R2 bucket in Cloudflare Dashboard (e.g. "pr-pintar-images"),
+  // either bind it in Dashboard -> Workers -> gurules -> Settings -> Bindings as "IMAGES_BUCKET",
+  // OR uncomment the block below with your exact bucket_name.
+  // Until then, PR Pintar automatically stores compressed photos safely in D1!
+  // "r2_buckets": [
+  //   {
+  //     "binding": "IMAGES_BUCKET",
+  //     "bucket_name": "pr-pintar-images"
+  //   }
+  // ],
 
   // Native Cloudflare Workers AI binding (zero API key required!)
   "ai": {
