@@ -13,7 +13,7 @@ export interface CloudflareAIEnv {
 }
 
 export const DEFAULT_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-export const DEFAULT_VISION_MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
+export const DEFAULT_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
 export function getCloudflareAIMode(env: CloudflareAIEnv): 'binding' | 'rest' | 'demo-preview' {
   if (env.AI && typeof env.AI.run === 'function') return 'binding';
@@ -184,7 +184,32 @@ function buildSystemPrompt(student: StudentProfile, subject: string): string {
   ].join('\n');
 }
 
-async function runCloudflareChat(
+function isLicenseAgreementError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /\b5016\b/.test(msg) || /submit the prompt ['"]?agree['"]?/i.test(msg);
+}
+
+async function submitModelLicenseAgreement(env: CloudflareAIEnv, model: string): Promise<void> {
+  if (env.AI && typeof env.AI.run === 'function') {
+    await env.AI.run(model, { prompt: 'agree' }).catch(() => {});
+    return;
+  }
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const apiToken = env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!accountId || !apiToken) return;
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+  await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ prompt: 'agree' }),
+  }).catch(() => {});
+}
+
+async function invokeCloudflareModel(
   env: CloudflareAIEnv,
   model: string,
   messages: Array<{
@@ -229,6 +254,32 @@ async function runCloudflareChat(
 
   const json = await response.json();
   return extractTextFromCfResponse(json);
+}
+
+async function runCloudflareChat(
+  env: CloudflareAIEnv,
+  model: string,
+  messages: Array<{
+    role: 'system' | 'user' | 'assistant';
+    content: string | Array<Record<string, unknown>>;
+  }>
+): Promise<string> {
+  try {
+    return await invokeCloudflareModel(env, model, messages);
+  } catch (err) {
+    if (isLicenseAgreementError(err)) {
+      await submitModelLicenseAgreement(env, model);
+      try {
+        return await invokeCloudflareModel(env, model, messages);
+      } catch (retryErr) {
+        if (model !== DEFAULT_VISION_MODEL) {
+          return await invokeCloudflareModel(env, DEFAULT_VISION_MODEL, messages);
+        }
+        throw retryErr;
+      }
+    }
+    throw err;
+  }
 }
 
 function buildDemoFallbackAnswer(
