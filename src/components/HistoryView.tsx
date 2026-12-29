@@ -79,19 +79,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   return (
     <section className="animate-calm-enter">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-[#17253B] sm:text-4xl">
+          <h1 className="font-display text-xl text-[#17253B] sm:text-2xl">
             Catatan PR {studentName}
           </h1>
-          <p className="mt-1 text-sm text-[#526581]">
-            Semua pembahasan yang udah beres tersimpan rapi buat bahan belajar ulangan.
+          <p className="mt-0.5 text-xs text-[#526581]">
+            Semua pembahasan tersimpan rapi buat belajar ulangan.
           </p>
         </div>
         <button
           type="button"
           onClick={onStartNew}
-          className="playful-press inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+          className="playful-press inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#2563EB] px-4 py-1.5 font-display text-xs text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
         >
           Kerjain PR Baru
         </button>
@@ -99,7 +99,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
       {error && (
         <div
-          className="mb-5 rounded-2xl bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
+          className="mb-3.5 rounded-2xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
           role="alert"
         >
           {error}
@@ -107,30 +107,30 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       )}
 
       {loading ? (
-        <div className="rounded-[28px] bg-white p-8 text-center text-sm text-[#526581] shadow-[0_8px_28px_-10px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
+        <div className="rounded-3xl bg-white p-6 text-center text-xs text-[#526581] shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
           Lagi nyiapin catatan PR kamu...
         </div>
       ) : sessions.length === 0 ? (
-        <div className="rounded-[28px] bg-white px-6 py-14 text-center shadow-[0_8px_28px_-10px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF3FF] text-[#2563EB]">
-            <BookOpen className="h-7 w-7" />
+        <div className="rounded-3xl bg-white px-5 py-10 text-center shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF3FF] text-[#2563EB]">
+            <BookOpen className="h-6 w-6" />
           </div>
-          <h2 className="mt-4 font-display text-2xl font-bold text-[#17253B]">
+          <h2 className="mt-3 font-display text-lg text-[#17253B]">
             Belum ada PR tersimpan nih
           </h2>
-          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-[#526581]">
-            Yuk foto atau ketik soal pertamamu! Nanti pembahasannya otomatis ke-save di sini biar gampang dibaca lagi.
+          <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-[#526581]">
+            Foto atau ketik soal pertamamu! Nanti pembahasannya otomatis ke-save di sini.
           </p>
           <button
             type="button"
             onClick={onStartNew}
-            className="playful-press mt-6 inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm font-bold text-white hover:bg-[#1D4ED8]"
+            className="playful-press mt-4 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#2563EB] px-5 py-2 font-display text-xs text-white hover:bg-[#1D4ED8]"
           >
             Mulai Kerjain PR
           </button>
         </div>
       ) : (
-        <div className="divide-y divide-[#E6EFFA] overflow-hidden rounded-[28px] bg-white shadow-[0_8px_28px_-10px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
+        <div className="divide-y divide-[#E6EFFA] overflow-hidden rounded-3xl bg-white shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
           {sessions.map((item) => {
             const previewText = formatReadableMath(
               item.answer?.detectedQuestion ||
@@ -149,21 +149,21 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     onOpenSession(item);
                   }
                 }}
-                className="flex cursor-pointer items-center gap-4 px-5 py-4 transition-colors hover:bg-[#F5FAFF] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2563EB] sm:px-6"
+                className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-[#F5FAFF] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2563EB] sm:px-5"
               >
                 <HistoryThumbnail imageUrl={item.imageUrl} subject={item.subject} />
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-[#64748B]">
+                  <p className="text-[11px] font-semibold text-[#64748B]">
                     {item.subject} · {formatDate(item.createdAt)}
                     {item.coinsSpent > 0 ? ` · ${item.coinsSpent} Koin` : ''}
                     {item.isDemo ? ' · Contoh lokal' : ''}
                   </p>
-                  <p className="mt-0.5 truncate font-display text-base font-bold text-[#17253B]">
+                  <p className="mt-0.5 truncate font-display text-sm text-[#17253B]">
                     {previewText}
                   </p>
                   {item.answer?.shortAnswer && (
-                    <p className="mt-0.5 truncate text-sm font-medium text-[#1D4ED8]">
+                    <p className="mt-0.5 truncate text-xs font-medium text-[#1D4ED8]">
                       {formatReadableMath(item.answer.shortAnswer)}
                     </p>
                   )}
@@ -174,7 +174,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   onClick={(e) => handleDelete(e, item.id)}
                   disabled={deletingId === item.id}
                   aria-label={`Hapus soal ${item.subject}`}
-                  className="playful-press flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-40"
+                  className="playful-press flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-40"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
