@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#2563EB"/>
+  <rect x="44" y="44" width="424" height="424" rx="88" stroke="#60A5FA" stroke-width="8" stroke-dasharray="24 16" opacity="0.45"/>
+  <!-- Open Book & Camera Viewfinder Motif -->
+  <path d="M128 164C128 146.327 142.327 132 160 132H228C243.464 132 256 144.536 256 160V356C256 344.954 247.046 336 236 336H160C142.327 336 128 321.673 128 304V164Z" fill="#FFFFFF"/>
+  <path d="M384 164C384 146.327 369.673 132 352 132H284C268.536 132 256 144.536 256 160V356C256 344.954 264.954 336 276 336H352C369.673 336 384 321.673 384 304V164Z" fill="#DBEAFE"/>
+  <!-- Gold Coin / Check Badge -->
+  <circle cx="348" cy="340" r="68" fill="#F59E0B" stroke="#2563EB" stroke-width="14"/>
+  <path d="M322 340L340 358L376 322" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Math Lines on Left Page -->
+  <rect x="156" y="180" width="72" height="14" rx="7" fill="#2563EB"/>
+  <rect x="156" y="212" width="56" height="14" rx="7" fill="#93C5FD"/>
+  <rect x="156" y="244" width="68" height="14" rx="7" fill="#93C5FD"/>
+</svg>

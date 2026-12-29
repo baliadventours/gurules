@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'baliadventours@gmail.com'
+      );
+    }
+
+    function isValidUserPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'bantuprId', 'displayName', 'coins', 'isVip', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'bantuprId', 'displayName', 'educationStage', 'educationGrade', 'coins', 'isVip', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == request.auth.uid &&
+        data.bantuprId is string && data.bantuprId.size() == 10 && data.bantuprId.matches('^BPR-[0-9]{6}$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('educationStage' in data) || (data.educationStage is string && data.educationStage in ['SD', 'SMP', 'SMA', 'SMK'])) &&
+        (!('educationGrade' in data) || (data.educationGrade is string && data.educationGrade.size() >= 1 && data.educationGrade.size() <= 80)) &&
+        data.coins is int && data.coins >= 0 && data.coins <= 1000000 &&
+        data.isVip is bool &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCoinTransferRecord(data) {
+      return data.keys().hasAll(['senderUid', 'recipientBantuprId', 'amount', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['senderUid', 'recipientBantuprId', 'amount', 'note', 'status', 'createdAt']) &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 && data.senderUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.senderUid == request.auth.uid &&
+        data.recipientBantuprId is string && data.recipientBantuprId.size() == 10 && data.recipientBantuprId.matches('^BPR-[0-9]{6}$') &&
+        data.amount is int && data.amount >= 1 && data.amount <= 10000 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        data.status is string && data.status == 'completed' &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserPublicProfile(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserPublicProfile(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == userId &&
+          incoming().uid == existing().uid &&
+          incoming().bantuprId == existing().bantuprId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'educationStage', 'educationGrade', 'coins', 'isVip', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /transfers/{transferId} {
+      allow get: if isSignedIn() && isValidId(transferId) && (existing().senderUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && existing().senderUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(transferId) &&
+        isValidCoinTransferRecord(incoming()) &&
+        exists(/databases/$(database)/documents/users/$(incoming().senderUid));
+      allow update, delete: if false;
+    }
+  }
+}

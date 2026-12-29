@@ -1,0 +1,537 @@
+{
+  "users": {
+    "seed_andi": {
+      "id": "seed_andi",
+      "bantuprId": "PRP-100001",
+      "phone": "628111000001",
+      "email": "andi.pratama@sekolah.id",
+      "name": "Andi Pratama",
+      "authProvider": "google",
+      "role": "student",
+      "educationStage": "SMA",
+      "educationGrade": "SMA Kelas 11 - MIPA / Sains",
+      "guardianStatus": "approved",
+      "coins": 47,
+      "bonusCoins": 47,
+      "paidCoins": 0,
+      "dailyCoinLimit": 150,
+      "dailyCoinsUsed": 3,
+      "isVip": false,
+      "vipExpiresAt": null,
+      "totalSolved": 3,
+      "createdAt": "2026-10-23T09:51:15.675Z"
+    },
+    "seed_siti": {
+      "id": "seed_siti",
+      "bantuprId": "PRP-100002",
+      "phone": "628111000002",
+      "email": "siti.rahma@sekolah.id",
+      "name": "Siti Rahma",
+      "authProvider": "whatsapp",
+      "role": "student",
+      "educationStage": "SMK",
+      "educationGrade": "SMK Kelas 11 - Kejuruan",
+      "smkMajor": "Teknik Komputer & Jaringan (TKJ)",
+      "guardianStatus": "approved",
+      "coins": 50,
+      "bonusCoins": 50,
+      "paidCoins": 0,
+      "dailyCoinLimit": 150,
+      "dailyCoinsUsed": 0,
+      "isVip": false,
+      "vipExpiresAt": null,
+      "totalSolved": 1,
+      "createdAt": "2026-10-23T09:51:15.675Z"
+    }
+  },
+  "otps": {},
+  "invoices": {},
+  "transactions": [
+    {
+      "id": "TX-1793113056485-291",
+      "userId": "PRP-516620",
+      "requestId": "req_fail_refund_1793113056485",
+      "type": "REFUND",
+      "taskType": "photo_question",
+      "amount": -5,
+      "bonusDelta": -5,
+      "paidDelta": 0,
+      "balanceAfter": 47,
+      "status": "REFUNDED",
+      "description": "Refund Otomatis (+5 Koin kembali): Semua provider timeout",
+      "createdAt": "2026-10-27T14:57:36.485Z"
+    },
+    {
+      "id": "TX-1793113056484-795",
+      "userId": "PRP-516620",
+      "requestId": "req_idempotent_1793113056484",
+      "type": "DEBIT",
+      "taskType": "text_simple",
+      "amount": -3,
+      "bonusDelta": -3,
+      "paidDelta": 0,
+      "balanceAfter": 47,
+      "status": "SETTLED",
+      "description": "Tanya AI Tutor (Teks) (3 Koin)",
+      "createdAt": "2026-10-27T14:57:36.484Z"
+    },
+    {
+      "id": "TX-BONUS-1793113056484-69",
+      "userId": "PRP-284935",
+      "requestId": "init_bonus_PRP-284935",
+      "type": "BONUS",
+      "amount": 50,
+      "bonusDelta": 50,
+      "paidDelta": 0,
+      "balanceAfter": 50,
+      "status": "SETTLED",
+      "description": "Bonus Pendaftaran Awal PR Pintar (+50 Koin Bonus)",
+      "isDemoTransaction": false,
+      "createdAt": "2026-10-27T14:57:36.484Z"
+    },
+    {
+      "id": "TX-BONUS-1793113056483-915",
+      "userId": "PRP-516620",
+      "requestId": "init_bonus_PRP-516620",
+      "type": "BONUS",
+      "amount": 50,
+      "bonusDelta": 50,
+      "paidDelta": 0,
+      "balanceAfter": 50,
+      "status": "SETTLED",
+      "description": "Bonus Pendaftaran Awal PR Pintar (+50 Koin Bonus)",
+      "isDemoTransaction": false,
+      "createdAt": "2026-10-27T14:57:36.483Z"
+    },
+    {
+      "id": "TX-1792934990268-524",
+      "userId": "PRP-178539",
+      "requestId": "req_fail_refund_1792934990268",
+      "type": "REFUND",
+      "taskType": "photo_question",
+      "amount": -5,
+      "bonusDelta": -5,
+      "paidDelta": 0,
+      "balanceAfter": 47,
+      "status": "REFUNDED",
+      "description": "Refund Otomatis (+5 Koin kembali): Semua provider timeout",
+      "createdAt": "2026-10-25T13:29:50.268Z"
+    },
+    {
+      "id": "TX-1792934990268-423",
+      "userId": "PRP-178539",
+      "requestId": "req_idempotent_1792934990268",
+      "type": "DEBIT",
+      "taskType": "text_simple",
+      "amount": -3,
+      "bonusDelta": -3,
+      "paidDelta": 0,
+      "balanceAfter": 47,
+      "status": "SETTLED",
+      "description": "Tanya AI Tutor (Teks) (3 Koin)",
+      "createdAt": "2026-10-25T13:29:50.268Z"
+    },
+    {
+      "id": "TX-BONUS-1792934990267-275",
+      "userId": "PRP-515433",
+      "requestId": "init_bonus_PRP-515433",
+      "type": "BONUS",
+      "amount": 50,
+      "bonusDelta": 50,
+      "paidDelta": 0,
+      "balanceAfter": 50,
+      "status": "SETTLED",
+      "description": "Bonus Pendaftaran Awal PR Pintar (+50 Koin Bonus)",
+      "isDemoTransaction": false,
+      "createdAt": "2026-10-25T13:29:50.267Z"
+    },
+    {
+      "id": "TX-BONUS-1792934990267-256",
+      "userId": "PRP-178539",
+      "requestId": "init_bonus_PRP-178539",
+      "type": "BONUS",
+      "amount": 50,
+      "bonusDelta": 50,
+      "paidDelta": 0,
+      "balanceAfter": 50,
+      "status": "SETTLED",
+      "description": "Bonus Pendaftaran Awal PR Pintar (+50 Koin Bonus)",
+      "isDemoTransaction": false,
+      "createdAt": "2026-10-25T13:29:50.267Z"
+    },
+    {
+      "id": "TX-1792933343017-884",
+      "userId": "PRP-100001",
+      "requestId": "req_1792933343016_c70765ae",
+      "type": "DEBIT",
+      "taskType": "text_simple",
+      "amount": -3,
+      "bonusDelta": -3,
+      "paidDelta": 0,
+      "balanceAfter": 47,
+      "status": "SETTLED",
+      "description": "Tanya AI Tutor (Teks) (3 Koin)",
+      "createdAt": "2026-10-25T13:02:23.017Z"
+    }
+  ],
+  "transfers": [],
+  "historyByUser": {
+    "PRP-100001": [
+      {
+        "id": "soal-1792933346679",
+        "requestId": "req_1792933343016_c70765ae",
+        "createdAt": "2026-10-25T13:02:26.679Z",
+        "educationGrade": "SMP Kelas 8",
+        "taskType": "text_simple",
+        "result": {
+          "subject": "Matematika",
+          "detectedQuestion": "Diketahui 3(2x - 4) = 2(x + 6). Tentukan nilai x!",
+          "shortAnswer": "Nilai x yang memenuhi persamaan tersebut adalah x = 6.",
+          "formulasUsed": [
+            "Distributif: a(b + c) = ab + ac",
+            "Penyederhanaan aljabar linear satu variabel"
+          ],
+          "steps": [
+            {
+              "stepNumber": 1,
+              "title": "Jabarkan kurung (Distributif)",
+              "explanation": "Kalikan angka di depan kurung ke dalam kurung: 3 dikali 2x dan 3 dikali -4, lalu 2 dikali x dan 2 dikali 6. Hasilnya: 6x - 12 = 2x + 12."
+            },
+            {
+              "stepNumber": 2,
+              "title": "Kelompokkan variabel x",
+              "explanation": "Pindahkan semua suku yang mengandung x ke ruas kiri dengan mengurangkan 2x dari kedua sisi: 6x - 2x - 12 = 12, menjadi 4x - 12 = 12."
+            },
+            {
+              "stepNumber": 3,
+              "title": "Kelompokkan konstanta",
+              "explanation": "Pindahkan -12 ke ruas kanan dengan cara menambah 12 pada kedua sisi: 4x = 12 + 12, maka 4x = 24."
+            },
+            {
+              "stepNumber": 4,
+              "title": "Selesaikan untuk x",
+              "explanation": "Bagi kedua sisi dengan angka 4: x = 24 / 4, maka x = 6."
+            }
+          ],
+          "tutorTip": "Ingat prinsip timbangan! Apa yang kamu lakukan di ruas kiri (misal dikurangi 12), harus dilakukan juga di ruas kanan agar nilainya tetap seimbang.",
+          "conceptSummary": "Ini adalah materi Persamaan Linear Satu Variabel (PLSV). Kuncinya adalah mengumpulkan variabel di satu sisi dan angka di sisi lainnya dengan operasi matematika yang sama pada kedua ruas.",
+          "ocrConfidence": "HIGH",
+          "similarPractice": [
+            {
+              "question": "Tentukan nilai x dari persamaan 2(x + 5) = 4(x - 1)!",
+              "options": [
+                "x = 3",
+                "x = 4",
+                "x = 7",
+                "x = 9"
+              ],
+              "correctAnswer": "x = 7",
+              "explanation": "2x + 10 = 4x - 4 -> 10 + 4 = 4x - 2x -> 14 = 2x -> x = 7."
+            }
+          ],
+          "isDemoMode": false,
+          "routeModelUsed": "gemini-3.8-flash (Rute Hemat 1-Panggilan untuk pertanyaan teks sederhana & matematika dasar)",
+          "verifierChecked": false,
+          "disclaimer": "AI dapat melakukan kesalahan. Periksa kembali langkah penyelesaian dan konfirmasi jika foto soal kurang jelas."
+        },
+        "coinsDeducted": 3,
+        "remainingCoins": 47,
+        "agentUsedName": "Gemini Hemat & Cepat (Primary Node #1)",
+        "isDemoMode": false,
+        "followUps": []
+      }
+    ]
+  },
+  "providerUsage": [
+    {
+      "id": "usage_1793111997684",
+      "requestId": "req_1793111997684_103bff47",
+      "userId": "anonymous",
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "taskType": "text_simple",
+      "routeReason": "Rute Hemat 1-Panggilan untuk pertanyaan teks sederhana & matematika dasar",
+      "verifierCalled": false,
+      "inputTokens": 420,
+      "outputTokens": 560,
+      "latencyMs": 0,
+      "estimatedCostIdr": 25,
+      "isDemoMode": false,
+      "status": "SUCCESS",
+      "createdAt": "2026-10-27T14:39:57.684Z"
+    },
+    {
+      "id": "usage_1792934990252",
+      "requestId": "req_1792934987664_a7286f12",
+      "userId": "anonymous",
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "taskType": "text_simple",
+      "routeReason": "Rute Hemat 1-Panggilan untuk pertanyaan teks sederhana & matematika dasar",
+      "verifierCalled": false,
+      "inputTokens": 420,
+      "outputTokens": 560,
+      "latencyMs": 2588,
+      "estimatedCostIdr": 25,
+      "isDemoMode": false,
+      "status": "SUCCESS",
+      "createdAt": "2026-10-25T13:29:50.252Z"
+    },
+    {
+      "id": "usage_1792934987645",
+      "requestId": "req_1792934987644_3e0158e3",
+      "userId": "anonymous",
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "taskType": "photo_question",
+      "routeReason": "Rute Vision & OCR: Membaca foto soal dan memvalidasi kejelasan tulisan",
+      "verifierCalled": false,
+      "inputTokens": 420,
+      "outputTokens": 560,
+      "latencyMs": 1,
+      "estimatedCostIdr": 45,
+      "isDemoMode": false,
+      "status": "SUCCESS",
+      "createdAt": "2026-10-25T13:29:47.645Z"
+    },
+    {
+      "id": "usage_1792933346679",
+      "requestId": "req_1792933343016_c70765ae",
+      "userId": "PRP-100001",
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "taskType": "text_simple",
+      "routeReason": "Rute Hemat 1-Panggilan untuk pertanyaan teks sederhana & matematika dasar",
+      "verifierCalled": false,
+      "inputTokens": 420,
+      "outputTokens": 560,
+      "latencyMs": 3663,
+      "estimatedCostIdr": 25,
+      "isDemoMode": false,
+      "status": "SUCCESS",
+      "createdAt": "2026-10-25T13:02:26.679Z"
+    }
+  ],
+  "consents": [
+    {
+      "userId": "PRP-284935",
+      "consentType": "guardian_approval",
+      "status": "approved",
+      "timestamp": "2026-10-27T14:57:36.484Z",
+      "version": "1.0"
+    },
+    {
+      "userId": "PRP-516620",
+      "consentType": "guardian_approval",
+      "status": "approved",
+      "timestamp": "2026-10-27T14:57:36.483Z",
+      "version": "1.0"
+    },
+    {
+      "userId": "PRP-515433",
+      "consentType": "guardian_approval",
+      "status": "approved",
+      "timestamp": "2026-10-25T13:29:50.267Z",
+      "version": "1.0"
+    },
+    {
+      "userId": "PRP-178539",
+      "consentType": "guardian_approval",
+      "status": "approved",
+      "timestamp": "2026-10-25T13:29:50.267Z",
+      "version": "1.0"
+    }
+  ],
+  "reports": [],
+  "responseCache": {
+    "SMP Kelas 8::Matematika::text_simple::diketahui 3(2x - 4) = 2(x + 6). tentukan nilai x!": {
+      "subject": "Matematika",
+      "detectedQuestion": "Diketahui 3(2x - 4) = 2(x + 6). Tentukan nilai x!",
+      "shortAnswer": "Nilai x yang memenuhi persamaan tersebut adalah x = 6.",
+      "formulasUsed": [
+        "Distributif: a(b + c) = ab + ac",
+        "Penyederhanaan aljabar linear satu variabel"
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "title": "Jabarkan kurung (Distributif)",
+          "explanation": "Kalikan angka di depan kurung ke dalam kurung: 3 dikali 2x dan 3 dikali -4, lalu 2 dikali x dan 2 dikali 6. Hasilnya: 6x - 12 = 2x + 12."
+        },
+        {
+          "stepNumber": 2,
+          "title": "Kelompokkan variabel x",
+          "explanation": "Pindahkan semua suku yang mengandung x ke ruas kiri dengan mengurangkan 2x dari kedua sisi: 6x - 2x - 12 = 12, menjadi 4x - 12 = 12."
+        },
+        {
+          "stepNumber": 3,
+          "title": "Kelompokkan konstanta",
+          "explanation": "Pindahkan -12 ke ruas kanan dengan cara menambah 12 pada kedua sisi: 4x = 12 + 12, maka 4x = 24."
+        },
+        {
+          "stepNumber": 4,
+          "title": "Selesaikan untuk x",
+          "explanation": "Bagi kedua sisi dengan angka 4: x = 24 / 4, maka x = 6."
+        }
+      ],
+      "tutorTip": "Ingat prinsip timbangan! Apa yang kamu lakukan di ruas kiri (misal dikurangi 12), harus dilakukan juga di ruas kanan agar nilainya tetap seimbang.",
+      "conceptSummary": "Ini adalah materi Persamaan Linear Satu Variabel (PLSV). Kuncinya adalah mengumpulkan variabel di satu sisi dan angka di sisi lainnya dengan operasi matematika yang sama pada kedua ruas.",
+      "ocrConfidence": "HIGH",
+      "similarPractice": [
+        {
+          "question": "Tentukan nilai x dari persamaan 2(x + 5) = 4(x - 1)!",
+          "options": [
+            "x = 3",
+            "x = 4",
+            "x = 7",
+            "x = 9"
+          ],
+          "correctAnswer": "x = 7",
+          "explanation": "2x + 10 = 4x - 4 -> 10 + 4 = 4x - 2x -> 14 = 2x -> x = 7."
+        }
+      ],
+      "isDemoMode": false,
+      "routeModelUsed": "gemini-3.8-flash (Rute Hemat 1-Panggilan untuk pertanyaan teks sederhana & matematika dasar)",
+      "verifierChecked": false,
+      "disclaimer": "AI dapat melakukan kesalahan. Periksa kembali langkah penyelesaian dan konfirmasi jika foto soal kurang jelas."
+    },
+    "SMP Kelas 8::Matematika::photo_question::no-img::diketahui persamaan linear 3(2x - 4) = 2(x + 6). tentukan nilai x dan jelaskan langkahnya!": {
+      "subject": "Matematika",
+      "detectedQuestion": "Diketahui persamaan linear 3(2x - 4) = 2(x + 6). Tentukan nilai x dan jelaskan langkahnya!",
+      "ocrConfidence": "HIGH",
+      "shortAnswer": "Nilai x yang memenuhi persamaan 3(2x - 4) = 2(x + 6) adalah x = 6.",
+      "conceptSummary": "Gunakan sifat distributif a(b + c) = ab + ac untuk membuka tanda kurung, lalu kumpulkan suku bervariabel x di ruas kiri dan konstanta di ruas kanan.",
+      "formulasUsed": [
+        "a(b - c) = ab - ac",
+        "ax = b  ⇒  x = b / a"
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "title": "Jabarkan kedua ruas (Sifat Distributif)",
+          "explanation": "Kalikan angka di luar kurung ke setiap suku di dalam kurung:\nRuas kiri: 3 × 2x - 3 × 4 = 6x - 12\nRuas kanan: 2 × x + 2 × 6 = 2x + 12\nSehingga persamaan menjadi: 6x - 12 = 2x + 12"
+        },
+        {
+          "stepNumber": 2,
+          "title": "Kelompokkan variabel x dan konstanta",
+          "explanation": "Pindahkan 2x ke ruas kiri (menjadi -2x) dan -12 ke ruas kanan (menjadi +12):\n6x - 2x = 12 + 12\n4x = 24"
+        },
+        {
+          "stepNumber": 3,
+          "title": "Hitung nilai x dan uji kembali",
+          "explanation": "Bagi kedua ruas dengan 4:\nx = 24 / 4 = 6\nUji substitusi: 3(2(6) - 4) = 3(8) = 24, dan 2(6 + 6) = 2(12) = 24 (Terbukti benar)."
+        }
+      ],
+      "tutorTip": "Jangan lupa mengubah tanda positif/negatif saat memindahkan suku melewati tanda sama dengan (=).",
+      "similarPractice": [
+        {
+          "question": "Tentukan nilai x dari persamaan 4(x - 2) = 2(x + 4)!",
+          "options": [
+            "x = 4",
+            "x = 6",
+            "x = 8",
+            "x = 10"
+          ],
+          "correctAnswer": "x = 8",
+          "explanation": "4x - 8 = 2x + 8  ⇒  2x = 16  ⇒  x = 8."
+        }
+      ],
+      "isDemoMode": false,
+      "routeModelUsed": "gemini-3.8-flash (Fast-Track Kurikulum Merdeka)",
+      "verifierChecked": true,
+      "disclaimer": "Periksa kembali setiap langkah perhitungan agar kamu semakin paham konsepnya."
+    },
+    "SMP Kelas 8::Matematika::text_simple::no-img::berapa hasil dari 5x - 10 = 15?": {
+      "subject": "Matematika",
+      "detectedQuestion": "Berapa hasil dari 5x - 10 = 15?",
+      "shortAnswer": "Nilai x adalah 5.",
+      "formulasUsed": [
+        "5x - 10 = 15",
+        "5x = 15 + 10",
+        "x = 25 / 5"
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "title": "Pindahkan konstanta",
+          "explanation": "Pindahkan -10 ke ruas kanan menjadi +10, sehingga menjadi 5x = 15 + 10."
+        },
+        {
+          "stepNumber": 2,
+          "title": "Jumlahkan",
+          "explanation": "Hitung hasil penjumlahan: 5x = 25."
+        },
+        {
+          "stepNumber": 3,
+          "title": "Bagi dengan koefisien",
+          "explanation": "Bagi kedua ruas dengan 5 untuk mendapatkan x, maka x = 25 / 5 = 5."
+        }
+      ],
+      "tutorTip": "Ingat prinsip timbangan: apa pun yang kamu lakukan di ruas kiri, harus dilakukan juga di ruas kanan agar tetap seimbang!",
+      "conceptSummary": "Ini adalah persamaan linear satu variabel (PLSV). Tujuannya adalah mengisolasi variabel x sendirian di satu sisi.",
+      "ocrConfidence": "HIGH",
+      "similarPractice": [
+        {
+          "question": "Berapa nilai x dari persamaan 3x + 6 = 21?",
+          "options": [
+            "3",
+            "4",
+            "5",
+            "6"
+          ],
+          "correctAnswer": "5",
+          "explanation": "3x = 21 - 6, maka 3x = 15, sehingga x = 15 / 3 = 5."
+        }
+      ],
+      "isDemoMode": false,
+      "routeModelUsed": "gemini-3.8-flash (Rute Hemat 1-Panggilan untuk pertanyaan teks sederhana & matematika dasar)",
+      "verifierChecked": false,
+      "disclaimer": "AI dapat melakukan kesalahan. Periksa kembali langkah penyelesaian dan konfirmasi jika foto soal kurang jelas."
+    }
+  },
+  "agents": [
+    {
+      "id": "agent-primary-1",
+      "name": "Gemini Hemat & Cepat (Primary Node #1)",
+      "provider": "gemini",
+      "envSlot": "PRIMARY_KEY",
+      "model": "gemini-3.8-flash",
+      "priority": 1,
+      "status": "ACTIVE",
+      "tokensUsed": 2800,
+      "tokenLimit": 100000,
+      "totalRequests": 6,
+      "lastUsedAt": "2026-10-25T13:29:50.251Z",
+      "lastError": null
+    },
+    {
+      "id": "agent-backup-2",
+      "name": "Gemini Penalaran & Vision (Failover Node #2)",
+      "provider": "gemini",
+      "envSlot": "BACKUP_KEY_1",
+      "model": "gemini-flash-latest",
+      "priority": 2,
+      "status": "STANDBY",
+      "tokensUsed": 0,
+      "tokenLimit": 100000,
+      "totalRequests": 0,
+      "lastUsedAt": null,
+      "lastError": null
+    },
+    {
+      "id": "agent-backup-3",
+      "name": "Gemini Flash Lite Ekonomis (Failover Node #3)",
+      "provider": "gemini",
+      "envSlot": "BACKUP_KEY_2",
+      "model": "gemini-3.1-flash-lite",
+      "priority": 3,
+      "status": "STANDBY",
+      "tokensUsed": 0,
+      "tokenLimit": 150000,
+      "totalRequests": 0,
+      "lastUsedAt": null,
+      "lastError": null
+    }
+  ],
+  "failoverLogs": []
+}

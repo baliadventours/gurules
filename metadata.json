@@ -1,0 +1,10 @@
+{
+  "name": "PR Pintar — Pendamping Belajar AI SMP, SMA & SMK",
+  "description": "Aplikasi Homework Helper berbahasa Indonesia untuk siswa SMP, SMA, dan SMK. Pahami PR melalui penjelasan bertahap, verifikasi konsep, dan latihan serupa.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

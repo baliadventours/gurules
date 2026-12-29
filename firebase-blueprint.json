@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public profile for coin transfer lookup and student display",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bantuprId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^BPR-[0-9]{6}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "educationStage": {
+          "type": "string",
+          "enum": ["SD", "SMP", "SMA", "SMK"]
+        },
+        "educationGrade": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "coins": {
+          "type": "integer"
+        },
+        "isVip": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "bantuprId", "displayName", "coins", "isVip", "createdAt"]
+    },
+    "CoinTransferRecord": {
+      "title": "CoinTransferRecord",
+      "description": "Record of coin transfer between two users",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientBantuprId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^BPR-[0-9]{6}$"
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderUid", "recipientBantuprId", "amount", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Student public profile and coin wallet document"
+    },
+    "/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/CoinTransferRecord" },
+      "description": "Immutable coin transfer ledger entry"
+    }
+  }
+}
