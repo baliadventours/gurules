@@ -418,7 +418,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             onChange={(e) => setFollowUpText(e.target.value)}
             maxLength={500}
             placeholder="Contoh: Kok angka 7 pindah ruas jadi positif sih?"
-            className="min-h-[42px] flex-1 rounded-xl border border-[#D9E8F7] bg-[#FAFCFF] px-3.5 py-2 text-xs text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white"
+            className="min-h-[42px] flex-1 rounded-xl border border-[#D9E8F7] bg-[#FAFCFF] px-3.5 py-2 text-base text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white sm:text-xs"
           />
           <button
             type="submit"

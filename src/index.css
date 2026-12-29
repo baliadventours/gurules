@@ -14,6 +14,9 @@
     height: 100dvh;
     overflow: hidden;
     overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     background-color: #FBF9F4;
     color: #182233;
   }
@@ -29,6 +32,19 @@
     font-family: var(--font-display);
     text-wrap: balance;
     letter-spacing: 0.005em;
+  }
+
+  button, a, input, textarea, select {
+    touch-action: manipulation;
+  }
+}
+
+/* Prevent iOS Safari from auto-zooming when focusing any input/textarea/select */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 

@@ -908,7 +908,7 @@ export function App() {
                     ? 'Catatan opsional (misal: kerjakan nomor 2 saja)...'
                     : activeSubject?.sampleQuestion || 'Ketik soal PR kamu di sini...'
                 }
-                className="mt-2.5 w-full resize-none rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2.5 text-sm leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white"
+                className="mt-2.5 w-full resize-none rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2.5 text-base leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white sm:text-sm"
               />
 
               {inputError && (
