@@ -102,6 +102,18 @@ function normalizeAnswer(
       ? parsed.formulas.map((f) => formatReadableMath(String(f).trim())).filter(Boolean)
       : [];
 
+    const given = Array.isArray(parsed.given)
+      ? parsed.given.map((g) => formatReadableMath(String(g).trim())).filter(Boolean)
+      : typeof parsed.given === 'string'
+        ? parsed.given
+            .split(/\n|;/)
+            .map((g) => formatReadableMath(g.replace(/^[-•*]\s*/, '').trim()))
+            .filter(Boolean)
+        : [];
+
+    const asked =
+      typeof parsed.asked === 'string' ? formatReadableMath(parsed.asked.trim()) : '';
+
     let practice: HomeworkAnswer['practice'] = undefined;
     if (parsed.practice && typeof parsed.practice === 'object') {
       const p = parsed.practice as Record<string, unknown>;
@@ -127,6 +139,8 @@ function normalizeAnswer(
         String(parsed.shortAnswer || 'Yuk cek langkah penyelesaiannya di bawah ya!').trim()
       ),
       conceptSummary: formatReadableMath(String(parsed.conceptSummary || '').trim()),
+      given,
+      asked,
       formulas,
       steps:
         steps.length > 0
@@ -172,16 +186,18 @@ function buildSystemPrompt(student: StudentProfile, subject: string): string {
     `2. Jika soal berupa pilihan ganda (a/b/c/d/e), cocokkan hasil hitunganmu SECARA KETAT dengan isi opsi yang tertulis di soal. DILARANG KERAS mengarang atau mengubah isi opsi! Jika ternyata TIDAK ADA opsi yang cocok karena salah ketik/typo pada soal, tulis jawaban matematis yang benar di shortAnswer lalu jelaskan dengan jujur bahwa ada typo pada pilihan soal.`,
     `3. Jika di foto ada lebih dari 1 nomor soal dan siswa tidak menyebut nomor tertentu, kerjakan soal utama yang paling lengkap terlihat lalu sebutkan singkat di tutorTip jika ada soal lain.`,
     `4. DILARANG memakai simbol LaTeX seperti $, $$, \\frac, \\times, ^2. Selalu tulis matematika dengan Unicode rapi yang langsung enak dibaca: ², ³, ×, ÷, √, ±, ≤, ≥, ≠ (contoh: (-2y - 3)² = 4y² + 12y + 9).`,
-    `5. Pakai bahasa Indonesia santai, ringan, mudah dipahami anak sekolah, padat (maksimal 3-4 langkah singkat).`,
+    `5. Pakai bahasa Indonesia santai, ringan, mudah dipahami anak sekolah, dan susun pengerjaan rapi seperti buku tugas: selalu isi "given" (Diketahui), "asked" (Ditanya), dan "steps" (Dijawab, 3-4 langkah perhitungan runtut dari substitusi sampai hasil akhir).`,
     `Kembalikan HANYA JSON valid (tanpa teks lain di luar JSON):`,
     `{`,
-    `  "detectedQuestion": "teks soal yang dibahas (bersih tanpa simbol $)",`,
+    `  "detectedQuestion": "teks soal lengkap yang dibahas termasuk opsi jika ada (bersih tanpa simbol $)",`,
     `  "subject": "${subject}",`,
     `  "shortAnswer": "jawaban akhir yang akurat & langsung ketemu (tanpa simbol $)",`,
     `  "conceptSummary": "1 kalimat santai inti materinya",`,
+    `  "given": ["poin info atau nilai yang diketahui dari soal (contoh: a = -2y)", "poin lainnya jika ada"],`,
+    `  "asked": "apa yang ditanyakan soal secara singkat",`,
     `  "formulas": ["rumus kunci dengan simbol Unicode rapi"],`,
     `  "steps": [`,
-    `    { "stepNumber": 1, "title": "judul singkat", "explanation": "penjelasan ringan & akurat" }`,
+    `    { "stepNumber": 1, "title": "judul singkat langkah", "explanation": "penjelasan & hitungan runtut, ringan, dan akurat" }`,
     `  ],`,
     `  "tutorTip": "1 trik singkat biar gampang ingat",`,
     `  "practice": {`,
@@ -396,6 +412,8 @@ function buildDemoFallbackAnswer(
       subject,
       shortAnswer: 'Foto kamu udah aman tersimpan! Sambungkan Cloudflare Workers AI biar soal di fotomu langsung dibaca dan dihitung otomatis.',
       conceptSummary: `Begitu nyambung ke Cloudflare Workers AI, sistem langsung nyesuain gaya bahasa buat ${student.gradeLabel} (${student.fase}).`,
+      given: ['Foto soal sudah tersimpan aman', `Jenjang: ${student.gradeLabel} (${student.fase})`],
+      asked: `Pembahasan lengkap soal ${subject} dari foto`,
       formulas: [],
       steps: [
         {
@@ -419,6 +437,8 @@ function buildDemoFallbackAnswer(
     subject,
     shortAnswer: 'Mode Pratinjau lagi aktif — sambungkan Cloudflare Workers AI biar jawabannya langsung keitung otomatis ya!',
     conceptSummary: `Pembahasan ${subject} bakal dijelasin santai & pas buat ${student.gradeLabel} (${student.fase}).`,
+    given: [cleanQ ? `Soal: "${cleanQ}"` : `Mata pelajaran: ${subject}`, `Jenjang: ${student.gradeLabel} (${student.fase})`],
+    asked: 'Menemukan jawaban akhir beserta langkah pengerjaannya',
     formulas: [],
     steps: [
       {
@@ -553,7 +573,7 @@ export async function solveHomeworkWithCloudflareAI(
         ],
         {
           isVision: false,
-          maxTokens: 950,
+          maxTokens: 1100,
           temperature: 0.1,
         }
       );
@@ -610,7 +630,7 @@ export async function solveHomeworkWithCloudflareAI(
     ],
     {
       isVision: false,
-      maxTokens: 1000,
+      maxTokens: 1100,
       temperature: 0.15,
     }
   );

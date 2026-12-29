@@ -659,8 +659,10 @@ export function App() {
       {/* Locked viewport main area with contained smooth scrolling when needed */}
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div
-          className={`mx-auto w-full max-w-5xl px-3.5 py-3 sm:px-6 sm:py-5 ${
-            isCompactCenteredView ? 'flex min-h-full flex-col justify-center' : ''
+          className={`mx-auto w-full max-w-5xl px-3.5 sm:px-6 ${
+            activeView === 'work' && workStep === 'result'
+              ? 'pt-0 pb-4 sm:pb-6'
+              : `py-3 sm:py-5 ${isCompactCenteredView ? 'flex min-h-full flex-col justify-center' : ''}`
           }`}
         >
         {booting ? (

@@ -3,9 +3,13 @@ import {
   ArrowLeft,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   HelpCircle,
   Send,
+  X,
   XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession, StudentProfile } from '../shared/types.ts';
@@ -32,6 +36,8 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
   const [sendingFollowUp, setSendingFollowUp] = useState(false);
   const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [imageBroken, setImageBroken] = useState(false);
+  const [photoZoomOpen, setPhotoZoomOpen] = useState(false);
+  const [questionExpanded, setQuestionExpanded] = useState(true);
 
   const answer = session.answer;
   if (!answer) {
@@ -105,125 +111,201 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
       ? session.imageUrl
       : null;
 
+  const questionDisplay = formatReadableMath(
+    answer.detectedQuestion || session.questionText || 'Soal dari foto yang kamu kirim'
+  );
+  const isLongQuestion = questionDisplay.length > 140;
+  const hasGiven = Array.isArray(answer.given) && answer.given.length > 0;
+  const hasAsked = Boolean(answer.asked && answer.asked.trim());
+  const hasFormulas = Array.isArray(answer.formulas) && answer.formulas.length > 0;
+  const hasSteps = Array.isArray(answer.steps) && answer.steps.length > 0;
+
   return (
-    <article className="animate-calm-enter rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
-      {/* Top context row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6EFFA] pb-3.5">
-        <div className="min-w-0">
+    <div className="animate-calm-enter">
+      {/* Pinned question strip — stays visible at the top while scrolling through steps */}
+      <div className="sticky top-0 z-20 -mx-3.5 border-b border-[#D9E8F7] bg-[#FBF9F4]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6">
+        <div className="mx-auto flex items-start gap-2.5 rounded-2xl bg-white px-3 py-2.5 shadow-[0_4px_16px_-10px_rgba(37,99,235,0.18)] ring-1 ring-[#D9E8F7]">
+          {safeImageUrl && !imageBroken && (
+            <button
+              type="button"
+              onClick={() => setPhotoZoomOpen(true)}
+              aria-label="Perbesar foto soal"
+              className="group relative w-14 shrink-0 overflow-hidden rounded-xl bg-[#F4F9FF] ring-1 ring-[#D9E8F7] sm:w-20"
+            >
+              <img
+                src={safeImageUrl}
+                alt="Foto soal yang kamu kirim"
+                referrerPolicy="no-referrer"
+                className="aspect-[4/3] w-full object-cover"
+                onError={() => setImageBroken(true)}
+              />
+              <span className="absolute inset-0 flex items-center justify-center bg-[#182233]/0 text-white transition-colors group-hover:bg-[#182233]/35">
+                <ZoomIn className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
+              </span>
+            </button>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#2563EB]">
+                Soal · {answer.subject || session.subject}
+              </p>
+              <div className="flex items-center gap-1 shrink-0">
+                {isLongQuestion && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionExpanded((v) => !v)}
+                    className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10px] font-bold text-[#526581] hover:bg-[#EAF3FF] hover:text-[#1D4ED8]"
+                  >
+                    {questionExpanded ? (
+                      <>
+                        Ringkas
+                        <ChevronUp className="h-3 w-3" />
+                      </>
+                    ) : (
+                      <>
+                        Penuh
+                        <ChevronDown className="h-3 w-3" />
+                      </>
+                    )}
+                  </button>
+                )}
+                {onBackToHistory && (
+                  <button
+                    type="button"
+                    onClick={onBackToHistory}
+                    className="playful-press inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold text-[#334155] hover:bg-[#EAF3FF] whitespace-nowrap"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    Riwayat
+                  </button>
+                )}
+              </div>
+            </div>
+            <p
+              className={`mt-0.5 whitespace-pre-wrap text-xs font-semibold leading-snug text-[#17253B] sm:text-[13px] ${
+                isLongQuestion && !questionExpanded ? 'line-clamp-2' : ''
+              }`}
+            >
+              {questionDisplay}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <article className="mt-3 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+        {/* Top context row */}
+        <div className="border-b border-[#E6EFFA] pb-3">
           <p className="text-[11px] font-semibold text-[#526581]">
-            {answer.subject || session.subject} · {student.gradeLabel} · {student.fase}
+            {student.gradeLabel} · {student.fase}
             {formattedDate ? ` · ${formattedDate}` : ''}
           </p>
           <h2 className="mt-0.5 font-display text-lg text-[#17253B] sm:text-2xl">
             Beres! Ini jawabannya, {student.name}
           </h2>
         </div>
-        {onBackToHistory && (
-          <button
-            type="button"
-            onClick={onBackToHistory}
-            className="playful-press inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-[#EAF3FF] whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Riwayat
-          </button>
-        )}
-      </div>
 
-      {/* Preview mode notice */}
-      {session.isDemo && (
-        <div className="mt-3.5 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
-          <strong className="font-bold">Mode pratinjau lokal.</strong> Sambungkan Cloudflare Workers AI biar jawaban langsung dihitung otomatis.
-        </div>
-      )}
-
-      {/* Submitted question & compact thumbnail */}
-      <section className="mt-3.5 flex items-start gap-3 border-b border-[#E6EFFA] pb-3.5">
-        {safeImageUrl && !imageBroken && (
-          <div className="w-20 shrink-0 overflow-hidden rounded-xl bg-[#F4F9FF] ring-1 ring-[#D9E8F7] sm:w-28">
-            <img
-              src={safeImageUrl}
-              alt="Foto soal yang kamu kirim"
-              referrerPolicy="no-referrer"
-              className="aspect-[4/3] w-full object-cover"
-              onError={() => setImageBroken(true)}
-            />
+        {/* Preview mode notice */}
+        {session.isDemo && (
+          <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
+            <strong className="font-bold">Mode pratinjau lokal.</strong> Sambungkan Cloudflare Workers AI biar jawaban langsung dihitung otomatis.
           </div>
         )}
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold text-[#64748B]">
-            Soal yang dibahas
-          </p>
-          <p className="mt-0.5 whitespace-pre-wrap text-sm leading-snug text-[#17253B]">
-            {formatReadableMath(
-              answer.detectedQuestion || session.questionText || 'Soal dari foto yang kamu kirim'
-            )}
-          </p>
-        </div>
-      </section>
 
-      {/* Quick answer highlight */}
-      <section className="mt-3.5 rounded-2xl bg-[#EEF6FF] px-4 py-3.5">
-        <p className="text-[11px] font-bold text-[#1D4ED8]">
-          Jawaban cepatnya
-        </p>
-        <p className="mt-1 whitespace-pre-wrap font-display text-base leading-snug text-[#17253B] sm:text-xl">
-          {formatReadableMath(answer.shortAnswer)}
-        </p>
-        {answer.conceptSummary && (
-          <p className="mt-1.5 text-xs leading-relaxed text-[#334155]">
-            {formatReadableMath(answer.conceptSummary)}
+        {/* Quick answer highlight */}
+        <section className="mt-3.5 rounded-2xl bg-[#EEF6FF] px-4 py-3.5">
+          <p className="text-[11px] font-bold text-[#1D4ED8]">
+            Jawaban cepatnya
           </p>
-        )}
-      </section>
-
-      {/* Formulas / key rules */}
-      {answer.formulas && answer.formulas.length > 0 && (
-        <section className="mt-4">
-          <h3 className="font-display text-sm text-[#17253B] sm:text-base">
-            Rumus / kunci pentingnya
-          </h3>
-          <div className="mt-1.5 space-y-1 border-y border-[#E6EFFA] py-2.5">
-            {answer.formulas.map((formula, idx) => (
-              <p
-                key={`${idx}-${formula.slice(0, 12)}`}
-                className="overflow-x-auto font-mono text-xs leading-relaxed text-[#1D4ED8] sm:text-sm"
-              >
-                {formatReadableMath(formula)}
-              </p>
-            ))}
-          </div>
+          <p className="mt-1 whitespace-pre-wrap font-display text-base leading-snug text-[#17253B] sm:text-xl">
+            {formatReadableMath(answer.shortAnswer)}
+          </p>
+          {answer.conceptSummary && (
+            <p className="mt-1.5 text-xs leading-relaxed text-[#334155]">
+              {formatReadableMath(answer.conceptSummary)}
+            </p>
+          )}
         </section>
-      )}
 
-      {/* Step-by-step casual explanation */}
-      {answer.steps && answer.steps.length > 0 && (
-        <section className="mt-4">
-          <h3 className="font-display text-sm text-[#17253B] sm:text-base">
-            Cara ngerjainnya
-          </h3>
-          <ol className="mt-1.5 divide-y divide-[#E6EFFA] border-y border-[#E6EFFA]">
-            {answer.steps.map((step, idx) => {
-              const num = String(step.stepNumber || idx + 1).padStart(2, '0');
-              return (
-                <li key={`${num}-${idx}`} className="flex gap-3 py-3">
-                  <span className="shrink-0 pt-0.5 font-mono text-xs font-bold text-[#2563EB] tabular-nums">
-                    {num}.
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="font-display text-sm text-[#17253B]">
-                      {formatReadableMath(step.title)}
-                    </h4>
-                    <p className="mt-0.5 whitespace-pre-wrap text-[13px] leading-relaxed text-[#334155]">
-                      {formatReadableMath(step.explanation)}
-                    </p>
+        {/* Structured Indonesian notebook steps: Diketahui -> Ditanya -> Rumus -> Dijawab */}
+        {(hasGiven || hasAsked || hasFormulas || hasSteps) && (
+          <section className="mt-4">
+            <h3 className="font-display text-sm text-[#17253B] sm:text-base">
+              Langkah-langkah pengerjaan
+            </h3>
+
+            <div className="mt-2 divide-y divide-[#E6EFFA] overflow-hidden rounded-2xl border border-[#DCE9F7] bg-[#FAFCFF]">
+              {hasGiven && (
+                <div className="px-3.5 py-2.5 sm:px-4">
+                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                    Diketahui:
+                  </p>
+                  <ul className="mt-1 space-y-0.5 pl-4 text-[13px] leading-relaxed text-[#17253B] list-disc marker:text-[#60A5FA]">
+                    {answer.given!.map((item, idx) => (
+                      <li key={`${idx}-${item.slice(0, 12)}`}>{formatReadableMath(item)}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {hasAsked && (
+                <div className="px-3.5 py-2.5 sm:px-4">
+                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                    Ditanya:
+                  </p>
+                  <p className="mt-0.5 text-[13px] leading-relaxed text-[#17253B]">
+                    {formatReadableMath(answer.asked!)}
+                  </p>
+                </div>
+              )}
+
+              {hasFormulas && (
+                <div className="px-3.5 py-2.5 sm:px-4">
+                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                    Rumus:
+                  </p>
+                  <div className="mt-1 space-y-0.5">
+                    {answer.formulas.map((formula, idx) => (
+                      <p
+                        key={`${idx}-${formula.slice(0, 12)}`}
+                        className="overflow-x-auto font-mono text-xs leading-relaxed text-[#1D4ED8] sm:text-sm"
+                      >
+                        {formatReadableMath(formula)}
+                      </p>
+                    ))}
                   </div>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      )}
+                </div>
+              )}
+
+              {hasSteps && (
+                <div className="bg-white px-3.5 py-2.5 sm:px-4">
+                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                    Dijawab:
+                  </p>
+                  <ol className="mt-1 divide-y divide-[#E6EFFA]">
+                    {answer.steps.map((step, idx) => {
+                      const num = String(step.stepNumber || idx + 1).padStart(2, '0');
+                      return (
+                        <li key={`${num}-${idx}`} className="flex gap-3 py-2.5 first:pt-1 last:pb-0.5">
+                          <span className="shrink-0 pt-0.5 font-mono text-xs font-bold text-[#2563EB] tabular-nums">
+                            {num}.
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <h4 className="font-display text-sm text-[#17253B]">
+                              {formatReadableMath(step.title)}
+                            </h4>
+                            <p className="mt-0.5 whitespace-pre-wrap text-[13px] leading-relaxed text-[#334155]">
+                              {formatReadableMath(step.explanation)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
       {/* Friendly tutor tip */}
       {answer.tutorTip && (
@@ -372,6 +454,34 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           Foto Soal Baru
         </button>
       </div>
-    </article>
+      </article>
+
+      {/* Photo zoom lightbox */}
+      {photoZoomOpen && safeImageUrl && !imageBroken && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/85 p-4 backdrop-blur-xs"
+          onClick={() => setPhotoZoomOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto soal diperbesar"
+        >
+          <button
+            type="button"
+            onClick={() => setPhotoZoomOpen(false)}
+            aria-label="Tutup foto"
+            className="absolute top-4 right-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={safeImageUrl}
+            alt="Foto soal diperbesar"
+            referrerPolicy="no-referrer"
+            className="max-h-[85dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+    </div>
   );
 };

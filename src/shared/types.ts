@@ -69,6 +69,8 @@ export interface HomeworkAnswer {
   subject: string;
   shortAnswer: string;
   conceptSummary: string;
+  given?: string[];
+  asked?: string;
   formulas: string[];
   steps: SolutionStep[];
   tutorTip: string;
