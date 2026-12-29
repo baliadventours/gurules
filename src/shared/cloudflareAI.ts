@@ -14,6 +14,7 @@ export interface CloudflareAIEnv {
 
 export const DEFAULT_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export const DEFAULT_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
+export const FALLBACK_VISION_MODEL = '@cf/google/gemma-3-12b-it';
 
 export function getCloudflareAIMode(env: CloudflareAIEnv): 'binding' | 'rest' | 'demo-preview' {
   if (env.AI && typeof env.AI.run === 'function') return 'binding';
@@ -160,25 +161,25 @@ function buildSystemPrompt(student: StudentProfile, subject: string): string {
     `Profil siswa: ${student.gradeLabel} (Kurikulum Merdeka, ${student.fase}).`,
     `Mata pelajaran: ${subject}.`,
     `Gaya bahasa WAJIB:`,
-    `- Pakai bahasa Indonesia yang ringan, santai, gaya anak muda yang sopan dan akrab (contoh: "Nah, gampang kok!", "Yuk kita bedah pelan-pelan", "Biar nggak bingung...").`,
-    `- Hindari bahasa buku teks yang terlalu kaku atau ribet. Jelaskan seperti teman pintar yang lagi bantuin belajar bareng.`,
+    `- Pakai bahasa Indonesia yang ringan, santai, gaya anak muda yang sopan dan akrab.`,
+    `- Jelaskan padat, jelas, langsung ke inti (maksimal 3-4 langkah singkat agar cepat dibaca).`,
     `- Tetap 100% akurat secara hitungan, konsep, dan sesuai level ${student.gradeLabel}.`,
-    `Selalu kembalikan HANYA JSON valid (tanpa teks lain di luar JSON) dengan struktur:`,
+    `Kembalikan HANYA JSON valid (tanpa teks lain di luar JSON):`,
     `{`,
-    `  "detectedQuestion": "teks soal lengkap yang terbaca dari input atau foto",`,
+    `  "detectedQuestion": "teks soal singkat yang terbaca dari input atau foto",`,
     `  "subject": "${subject}",`,
-    `  "shortAnswer": "jawaban akhirnya yang singkat, jelas, dan langsung ketemu",`,
-    `  "conceptSummary": "1 kalimat santai yang bikin langsung paham inti materinya",`,
-    `  "formulas": ["rumus atau aturan kunci kalau ada"],`,
+    `  "shortAnswer": "jawaban akhir yang singkat dan langsung ketemu",`,
+    `  "conceptSummary": "1 kalimat santai inti materinya",`,
+    `  "formulas": ["rumus kunci jika ada"],`,
     `  "steps": [`,
-    `    { "stepNumber": 1, "title": "judul langkah singkat & santai", "explanation": "penjelasan ringan step-by-step yang gampang diikuti" }`,
+    `    { "stepNumber": 1, "title": "judul singkat", "explanation": "penjelasan ringan & ringkas" }`,
     `  ],`,
-    `  "tutorTip": "1 trik belajar ringan biar gampang inget pas ulangan",`,
+    `  "tutorTip": "1 trik singkat biar gampang ingat",`,
     `  "practice": {`,
-    `    "question": "1 soal latihan mirip yang seru & singkat",`,
+    `    "question": "1 soal latihan singkat mirip",`,
     `    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],`,
     `    "correctAnswer": "A. ...",`,
-    `    "explanation": "penjelasan santai kenapa opsi itu yang benar"`,
+    `    "explanation": "1 kalimat alasan opsi benar"`,
     `  }`,
     `}`,
   ].join('\n');
@@ -189,9 +190,34 @@ function isLicenseAgreementError(err: unknown): boolean {
   return /\b5016\b/.test(msg) || /submit the prompt ['"]?agree['"]?/i.test(msg);
 }
 
+function isRetryableModelError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /\b(408|429|499|500|502|503|504)\b|timeout|timed out|abort|client closed|overloaded|capacity/i.test(
+    msg
+  );
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} terlalu lama merespons (timeout ${Math.round(ms / 1000)} dtk).`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function submitModelLicenseAgreement(env: CloudflareAIEnv, model: string): Promise<void> {
   if (env.AI && typeof env.AI.run === 'function') {
-    await env.AI.run(model, { prompt: 'agree' }).catch(() => {});
+    await withTimeout(env.AI.run(model, { prompt: 'agree' }), 10_000, 'License agree').catch(() => {});
     return;
   }
   const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
@@ -199,14 +225,19 @@ async function submitModelLicenseAgreement(env: CloudflareAIEnv, model: string):
   if (!accountId || !apiToken) return;
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
   await fetch(endpoint, {
     method: 'POST',
+    signal: controller.signal,
     headers: {
       Authorization: `Bearer ${apiToken}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ prompt: 'agree' }),
-  }).catch(() => {});
+  })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
 }
 
 async function invokeCloudflareModel(
@@ -215,14 +246,19 @@ async function invokeCloudflareModel(
   messages: Array<{
     role: 'system' | 'user' | 'assistant';
     content: string | Array<Record<string, unknown>>;
-  }>
+  }>,
+  options: { maxTokens: number; timeoutMs: number }
 ): Promise<string> {
   if (env.AI && typeof env.AI.run === 'function') {
-    const result = await env.AI.run(model, {
-      messages,
-      max_tokens: 1400,
-      temperature: 0.3,
-    });
+    const result = await withTimeout(
+      env.AI.run(model, {
+        messages,
+        max_tokens: options.maxTokens,
+        temperature: 0.25,
+      }),
+      options.timeoutMs,
+      'Cloudflare Workers AI'
+    );
     return extractTextFromCfResponse(result);
   }
 
@@ -233,19 +269,33 @@ async function invokeCloudflareModel(
   }
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`;
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      max_tokens: 1400,
-      temperature: 0.3,
-    }),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: options.maxTokens,
+        temperature: 0.25,
+      }),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`Cloudflare Workers AI timeout (${Math.round(options.timeoutMs / 1000)} dtk).`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
@@ -262,24 +312,62 @@ async function runCloudflareChat(
   messages: Array<{
     role: 'system' | 'user' | 'assistant';
     content: string | Array<Record<string, unknown>>;
-  }>
-): Promise<string> {
-  try {
-    return await invokeCloudflareModel(env, model, messages);
-  } catch (err) {
-    if (isLicenseAgreementError(err)) {
-      await submitModelLicenseAgreement(env, model);
-      try {
-        return await invokeCloudflareModel(env, model, messages);
-      } catch (retryErr) {
-        if (model !== DEFAULT_VISION_MODEL) {
-          return await invokeCloudflareModel(env, DEFAULT_VISION_MODEL, messages);
+  }>,
+  options: { isVision: boolean; maxTokens: number }
+): Promise<{ text: string; modelUsed: string }> {
+  const candidates = options.isVision
+    ? Array.from(new Set([model, FALLBACK_VISION_MODEL, DEFAULT_VISION_MODEL]))
+    : [model];
+
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const activeModel = candidates[i];
+    const timeoutMs = options.isVision ? (i === 0 ? 32_000 : 28_000) : 28_000;
+
+    try {
+      const text = await invokeCloudflareModel(env, activeModel, messages, {
+        maxTokens: options.maxTokens,
+        timeoutMs,
+      });
+      if (text.trim()) {
+        return { text, modelUsed: activeModel };
+      }
+      throw new Error('Model mengembalikan respons kosong.');
+    } catch (err) {
+      lastError = err;
+      if (isLicenseAgreementError(err)) {
+        await submitModelLicenseAgreement(env, activeModel);
+        try {
+          const text = await invokeCloudflareModel(env, activeModel, messages, {
+            maxTokens: options.maxTokens,
+            timeoutMs,
+          });
+          if (text.trim()) {
+            return { text, modelUsed: activeModel };
+          }
+        } catch (retryErr) {
+          lastError = retryErr;
         }
-        throw retryErr;
+      }
+
+      const hasNextCandidate = i < candidates.length - 1;
+      if (hasNextCandidate && (isRetryableModelError(lastError) || isLicenseAgreementError(lastError))) {
+        continue;
+      }
+      if (!hasNextCandidate) {
+        break;
       }
     }
-    throw err;
   }
+
+  const rawMsg = lastError instanceof Error ? lastError.message : String(lastError ?? '');
+  if (isRetryableModelError(lastError)) {
+    throw new Error(
+      'Server AI lagi padat saat membaca foto soal. Koinmu udah balik otomatis — coba kirim ulang atau foto lebih dekat ke soalnya ya!'
+    );
+  }
+  throw new Error(rawMsg || 'AI lagi sibuk nih. Tenang, koinmu balik otomatis — coba lagi ya!');
 }
 
 function buildDemoFallbackAnswer(
@@ -389,14 +477,22 @@ export async function solveHomeworkWithCloudflareAI(
       ]
     : `Bantuin dong jelasin soal ${input.subject} ini langkah demi langkah pakai bahasa yang ringan & gampang nyantol:\n\n${input.questionText.trim()}`;
 
-  const rawText = await runCloudflareChat(env, model, [
-    { role: 'system', content: systemPrompt },
-    { role: 'user', content: userContent },
-  ]);
+  const { text: rawText, modelUsed } = await runCloudflareChat(
+    env,
+    model,
+    [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+    {
+      isVision: hasImage,
+      maxTokens: hasImage ? 900 : 1000,
+    }
+  );
 
   return {
     answer: normalizeAnswer(rawText, input.subject, input.questionText.trim()),
-    modelUsed: model,
+    modelUsed,
     isDemo: false,
   };
 }
@@ -437,10 +533,13 @@ export async function answerFollowUpWithCloudflareAI(
   }
   messages.push({ role: 'user', content: params.question });
 
-  const reply = await runCloudflareChat(env, textModel, messages);
+  const { text: reply, modelUsed } = await runCloudflareChat(env, textModel, messages, {
+    isVision: false,
+    maxTokens: 600,
+  });
   return {
     answer: reply.trim() || 'Waduh, agak kepotong dikit. Coba ulang pertanyaannya ya!',
-    modelUsed: textModel,
+    modelUsed,
     isDemo: false,
   };
 }

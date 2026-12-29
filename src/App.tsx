@@ -43,15 +43,38 @@ class ApiError extends Error {
   }
 }
 
-async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+async function apiRequest<T>(
+  url: string,
+  init?: RequestInit & { timeoutMs?: number }
+): Promise<T> {
+  const { timeoutMs = 25_000, ...fetchInit } = init ?? {};
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      credentials: 'same-origin',
+      ...fetchInit,
+      signal: fetchInit.signal ?? controller.signal,
+      headers: {
+        ...(fetchInit.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(fetchInit.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError(
+        'Koneksi terlalu lama merespons. Cek internet kamu lalu coba kirim lagi ya!',
+        408,
+        'REQUEST_TIMEOUT'
+      );
+    }
+    throw new ApiError('Koneksi sedang terganggu. Coba lagi sebentar ya.', 0);
+  } finally {
+    window.clearTimeout(timer);
+  }
+
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     const message =
@@ -66,6 +89,12 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
     );
   }
   return payload as T;
+}
+
+function estimateDataUrlKb(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  const base64Len = commaIdx >= 0 ? dataUrl.length - commaIdx - 1 : dataUrl.length;
+  return Math.max(1, Math.round((base64Len * 3) / 4 / 1024));
 }
 
 const IllustrationFrame: React.FC<{
@@ -122,6 +151,7 @@ export function App() {
   const [inputMode, setInputMode] = useState<HomeworkInputMode>('text');
   const [questionText, setQuestionText] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [imageCompressing, setImageCompressing] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -129,6 +159,8 @@ export function App() {
 
   // Active solve & result state
   const [currentSession, setCurrentSession] = useState<HomeworkSession | null>(null);
+  const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
+  const [processingSeconds, setProcessingSeconds] = useState(0);
   const [solveError, setSolveError] = useState<string | null>(null);
   const [needsCoins, setNeedsCoins] = useState(false);
   const [openedFromHistory, setOpenedFromHistory] = useState(false);
@@ -262,21 +294,102 @@ export function App() {
     setOpenedFromHistory(false);
   };
 
+  // Poll background solve job cleanly so photo/upload NEVER hits browser or gateway timeout
+  useEffect(() => {
+    if (!pendingSessionId || workStep !== 'processing') return;
+
+    let cancelled = false;
+    let transientFailures = 0;
+    let pollTimer: number | null = null;
+    const startedAt = Date.now();
+    setProcessingSeconds(0);
+
+    const tickTimer = window.setInterval(() => {
+      if (!cancelled) {
+        setProcessingSeconds(Math.floor((Date.now() - startedAt) / 1000));
+      }
+    }, 1000);
+
+    const pollOnce = async () => {
+      if (cancelled) return;
+      try {
+        const data = await apiRequest<{ session: HomeworkSession; coins?: number }>(
+          `/api/homework/${encodeURIComponent(pendingSessionId)}`,
+          { timeoutMs: 12_000 }
+        );
+        if (cancelled) return;
+        transientFailures = 0;
+
+        if (typeof data.coins === 'number') {
+          setStudent((prev) => (prev ? { ...prev, coins: data.coins! } : prev));
+        }
+
+        if (data.session.status === 'done') {
+          setPendingSessionId(null);
+          setCurrentSession(data.session);
+          setHistorySessions((prev) => [
+            data.session,
+            ...prev.filter((item) => item.id !== data.session.id),
+          ]);
+          setWorkStep('result');
+          return;
+        }
+
+        if (data.session.status === 'error') {
+          setPendingSessionId(null);
+          setSolveError(
+            data.session.errorMessage ||
+              'Gagal ngerjain soal. Tenang, koinmu balik otomatis — coba lagi ya!'
+          );
+          setWorkStep('compose');
+          return;
+        }
+      } catch {
+        transientFailures += 1;
+        if (transientFailures >= 6) {
+          if (!cancelled) {
+            setPendingSessionId(null);
+            setSolveError(
+              'Koneksi terputus saat menunggu jawaban. Cek tab Riwayat sebentar lagi atau coba kirim ulang ya!'
+            );
+            setWorkStep('compose');
+          }
+          return;
+        }
+      }
+
+      if (!cancelled) {
+        pollTimer = window.setTimeout(pollOnce, 1500);
+      }
+    };
+
+    pollTimer = window.setTimeout(pollOnce, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(tickTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+    };
+  }, [pendingSessionId, workStep]);
+
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
     setInputError(null);
+    setImageCompressing(true);
     try {
       const compressed = await readAndCompressFile(file);
       setImageDataUrl(compressed);
       setInputMode('upload');
     } catch (err) {
       setInputError(err instanceof Error ? err.message : 'Gagal membaca file gambar.');
+    } finally {
+      setImageCompressing(false);
     }
   };
 
   const handleSolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!student || !activeSubject) return;
+    if (!student || !activeSubject || imageCompressing) return;
     setInputError(null);
     setSolveError(null);
     setNeedsCoins(false);
@@ -302,6 +415,7 @@ export function App() {
       : 'text';
 
     setWorkStep('processing');
+    setProcessingSeconds(0);
     setOpenedFromHistory(false);
 
     try {
@@ -309,6 +423,7 @@ export function App() {
         '/api/homework/solve',
         {
           method: 'POST',
+          timeoutMs: 25_000,
           body: JSON.stringify({
             subject: activeSubject.name,
             inputMode: effectiveMode,
@@ -317,10 +432,17 @@ export function App() {
           }),
         }
       );
-      setCurrentSession(data.session);
+
       if (typeof data.coins === 'number') {
         setStudent((prev) => (prev ? { ...prev, coins: data.coins! } : prev));
       }
+
+      if (data.session.status === 'processing') {
+        setPendingSessionId(data.session.id);
+        return;
+      }
+
+      setCurrentSession(data.session);
       setHistorySessions((prev) => [
         data.session,
         ...prev.filter((item) => item.id !== data.session.id),
@@ -406,6 +528,7 @@ export function App() {
   };
 
   const startFreshHomework = () => {
+    setPendingSessionId(null);
     setActiveView('work');
     setWorkStep('compose');
     setQuestionText('');
@@ -418,6 +541,7 @@ export function App() {
 
   const triggerQuickCamera = () => {
     if (!student) return;
+    setPendingSessionId(null);
     setActiveView('work');
     setWorkStep('compose');
     setInputError(null);
@@ -611,7 +735,13 @@ export function App() {
                 if (matched) setSelectedSubject(matched);
                 setOpenedFromHistory(true);
                 setActiveView('work');
-                setWorkStep('result');
+                if (session.status === 'processing') {
+                  setPendingSessionId(session.id);
+                  setWorkStep('processing');
+                } else {
+                  setPendingSessionId(null);
+                  setWorkStep('result');
+                }
               }}
               onDeleteSession={handleDeleteSession}
               onStartNew={startFreshHomework}
@@ -713,7 +843,13 @@ export function App() {
                 OK, {student.name}. Foto soalnya, upload, atau ketik di sini:
               </label>
 
-              {imageDataUrl && (
+              {imageCompressing && (
+                <div className="mt-3.5 rounded-2xl bg-[#FBF9F4] px-4 py-3 text-xs font-bold text-[#5B6472] ring-1 ring-[#E7E2D8]">
+                  Mengoptimalkan foto biar cepat dibaca...
+                </div>
+              )}
+
+              {imageDataUrl && !imageCompressing && (
                 <div className="mt-3.5 flex items-center gap-3 rounded-2xl bg-[#FBF9F4] p-2.5 ring-1 ring-[#E7E2D8]">
                   <img
                     src={imageDataUrl}
@@ -721,8 +857,10 @@ export function App() {
                     className="h-16 w-20 shrink-0 rounded-xl object-cover"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-[#182233]">Foto soal siap</p>
-                    <p className="text-xs text-[#5B6472]">Bisa langsung dikerjain atau tambah catatan.</p>
+                    <p className="text-sm font-bold text-[#182233]">
+                      Foto soal siap · {estimateDataUrlKb(imageDataUrl)} KB
+                    </p>
+                    <p className="text-xs text-[#5B6472]">Sudah diperkecil otomatis biar anti-lemot.</p>
                   </div>
                   <button
                     type="button"
@@ -772,15 +910,16 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => uploadInputRef.current?.click()}
-                    className="playful-press inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+                    disabled={imageCompressing}
+                    className="playful-press inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0"
                   >
                     <ImagePlus className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-                    Upload
+                    {imageCompressing ? 'Memproses...' : 'Upload'}
                   </button>
                   <input
                     ref={uploadInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/*"
                     className="hidden"
                     onChange={(e) => {
                       handleFileUpload(e.target.files?.[0]);
@@ -801,7 +940,8 @@ export function App() {
                 ) : (
                   <button
                     type="submit"
-                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm font-bold text-white shadow-sm hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+                    disabled={imageCompressing}
+                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm font-bold text-white shadow-sm hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
                     Kerjain · {SOLVE_COST_COINS} Koin
@@ -831,6 +971,16 @@ export function App() {
             <div className="mx-auto mt-6 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-[#ECE8DE]">
               <div className="animate-gentle-progress h-full w-1/2 rounded-full bg-[#2563EB]" />
             </div>
+
+            <p className="mt-3 text-xs font-bold text-[#5B6472]">
+              {processingSeconds < 6
+                ? imageDataUrl
+                  ? 'Lagi membaca tulisan di foto soalmu...'
+                  : 'Lagi memahami soalmu...'
+                : processingSeconds < 16
+                  ? 'Lagi nyusun langkah penyelesaian yang gampang dimengerti...'
+                  : 'Sebentar lagi beres, lagi merapikan jawabannya ya...'}
+            </p>
 
             {(imageDataUrl || questionText.trim()) && (
               <div className="mx-auto mt-6 max-w-md border-t border-[#ECE8DE] pt-4 text-left">

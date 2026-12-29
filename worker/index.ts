@@ -73,6 +73,10 @@ interface AssetsFetcher {
   fetch: (request: Request) => Promise<Response>;
 }
 
+interface WorkerExecutionContext {
+  waitUntil: (promise: Promise<unknown>) => void;
+}
+
 export interface Env extends CloudflareAIEnv {
   DB: D1Database;
   /** Optional R2 bucket — automatically used when bound; falls back to D1 homework_images otherwise */
@@ -354,7 +358,7 @@ function isHttpsRequest(request: Request): boolean {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
@@ -816,63 +820,101 @@ export default {
           )
           .run();
 
-        try {
-          const solved = await solveHomeworkWithCloudflareAI(env, {
-            student: { ...student, coins: remainingCoins },
-            subject,
-            questionText,
-            imageDataUrl: validatedDataUrl,
-          });
+        const pendingSession: HomeworkSession = {
+          id: sessionId,
+          studentId: student.id,
+          subject,
+          inputMode,
+          questionText,
+          imageKey,
+          imageUrl: imageKey ? `/api/images/${encodeURIComponent(imageKey)}` : null,
+          imageMime,
+          status: 'processing',
+          answer: null,
+          followUps: [],
+          modelUsed: null,
+          coinsSpent: SOLVE_COST_COINS,
+          isDemo: false,
+          errorMessage: null,
+          createdAt: now,
+          updatedAt: now,
+        };
 
-          const finishedAt = new Date().toISOString();
-          await env.DB.prepare(
-            `UPDATE homework_sessions
-             SET status = 'done', answer_json = ?, model_used = ?, is_demo = ?, updated_at = ?
-             WHERE id = ? AND student_id = ?`
-          )
-            .bind(
-              JSON.stringify(solved.answer),
-              solved.modelUsed,
-              solved.isDemo ? 1 : 0,
-              finishedAt,
-              sessionId,
-              student.id
+        const runSolveJob = async (): Promise<{
+          ok: boolean;
+          session?: HomeworkSession;
+          error?: string;
+          coins: number;
+        }> => {
+          try {
+            const solved = await solveHomeworkWithCloudflareAI(env, {
+              student: { ...student, coins: remainingCoins },
+              subject,
+              questionText,
+              imageDataUrl: validatedDataUrl,
+            });
+
+            const finishedAt = new Date().toISOString();
+            await env.DB.prepare(
+              `UPDATE homework_sessions
+               SET status = 'done', answer_json = ?, model_used = ?, is_demo = ?, updated_at = ?
+               WHERE id = ? AND student_id = ? AND status = 'processing'`
             )
-            .run();
+              .bind(
+                JSON.stringify(solved.answer),
+                solved.modelUsed,
+                solved.isDemo ? 1 : 0,
+                finishedAt,
+                sessionId,
+                student.id
+              )
+              .run();
 
-          const session: HomeworkSession = {
-            id: sessionId,
-            studentId: student.id,
-            subject,
-            inputMode,
-            questionText,
-            imageKey,
-            imageUrl: imageKey ? `/api/images/${encodeURIComponent(imageKey)}` : null,
-            imageMime,
-            status: 'done',
-            answer: solved.answer,
-            followUps: [],
-            modelUsed: solved.modelUsed,
-            coinsSpent: SOLVE_COST_COINS,
-            isDemo: solved.isDemo,
-            errorMessage: null,
-            createdAt: now,
-            updatedAt: finishedAt,
-          };
-          return jsonResponse({ session, coins: remainingCoins }, 200);
-        } catch (aiErr) {
-          const restored = await refundCoins(`Koin balik otomatis (AI lagi sibuk pas bahas ${subject})`);
-          const msg =
-            aiErr instanceof Error
-              ? aiErr.message
-              : 'Waduh, AI lagi agak sibuk nih. Tenang, koin kamu udah dibalikin otomatis!';
-          await env.DB.prepare(
-            `UPDATE homework_sessions SET status = 'error', coins_spent = 0, error_message = ?, updated_at = ? WHERE id = ? AND student_id = ?`
-          )
-            .bind(msg.slice(0, 300), new Date().toISOString(), sessionId, student.id)
-            .run();
-          return jsonResponse({ error: msg, coins: restored }, 502);
+            const completedSession: HomeworkSession = {
+              ...pendingSession,
+              status: 'done',
+              answer: solved.answer,
+              modelUsed: solved.modelUsed,
+              isDemo: solved.isDemo,
+              updatedAt: finishedAt,
+            };
+            return { ok: true, session: completedSession, coins: remainingCoins };
+          } catch (aiErr) {
+            const msg =
+              aiErr instanceof Error
+                ? aiErr.message
+                : 'Waduh, AI lagi agak sibuk nih. Tenang, koin kamu udah dibalikin otomatis!';
+            const failTime = new Date().toISOString();
+            const marked = await env.DB.prepare(
+              `UPDATE homework_sessions
+               SET status = 'error', coins_spent = 0, error_message = ?, updated_at = ?
+               WHERE id = ? AND student_id = ? AND status = 'processing' AND coins_spent > 0`
+            )
+              .bind(msg.slice(0, 300), failTime, sessionId, student.id)
+              .run();
+
+            let restored = remainingCoins;
+            if ((marked.meta?.changes ?? 0) > 0) {
+              restored = await refundCoins(`Koin balik otomatis (AI lagi sibuk pas bahas ${subject})`);
+            }
+            return { ok: false, error: msg, coins: restored };
+          }
+        };
+
+        // Run Workers AI asynchronously via ctx.waitUntil so photo/upload requests NEVER hit HTTP gateway timeouts
+        if (ctx && typeof ctx.waitUntil === 'function') {
+          ctx.waitUntil(runSolveJob().catch(() => {}));
+          return jsonResponse({ session: pendingSession, coins: remainingCoins }, 202);
         }
+
+        const inlineResult = await runSolveJob();
+        if (inlineResult.ok && inlineResult.session) {
+          return jsonResponse({ session: inlineResult.session, coins: inlineResult.coins }, 200);
+        }
+        return jsonResponse(
+          { error: inlineResult.error || 'Gagal mengerjakan soal.', coins: inlineResult.coins },
+          502
+        );
       }
 
       // POST /api/homework/:id/followup (free!)
@@ -943,7 +985,49 @@ export default {
             .bind(sessionId, student.id)
             .first<HomeworkRow>();
           if (!row) return jsonResponse({ error: 'Sesi PR nggak ketemu.' }, 404);
-          return jsonResponse({ session: mapHomeworkRow(row) });
+
+          let currentCoins = student.coins;
+          const ageMs = Date.now() - Date.parse(row.created_at);
+          if (row.status === 'processing' && Number.isFinite(ageMs) && ageMs > 75_000) {
+            const timeoutMsg =
+              'Proses membaca foto terlalu lama. Tenang, koinmu sudah balik otomatis — coba kirim ulang atau foto lebih dekat ya!';
+            const nowIso = new Date().toISOString();
+            const marked = await env.DB.prepare(
+              `UPDATE homework_sessions
+               SET status = 'error', coins_spent = 0, error_message = ?, updated_at = ?
+               WHERE id = ? AND student_id = ? AND status = 'processing' AND coins_spent > 0`
+            )
+              .bind(timeoutMsg, nowIso, sessionId, student.id)
+              .run();
+
+            if ((marked.meta?.changes ?? 0) > 0) {
+              const refundAmount = row.coins_spent > 0 ? row.coins_spent : SOLVE_COST_COINS;
+              await env.DB.prepare('UPDATE students SET coins = coins + ?, updated_at = ? WHERE id = ?')
+                .bind(refundAmount, nowIso, student.id)
+                .run();
+              const updatedCoinsRow = await env.DB.prepare(
+                'SELECT coins FROM students WHERE id = ? LIMIT 1'
+              )
+                .bind(student.id)
+                .first<{ coins: number }>();
+              currentCoins = updatedCoinsRow?.coins ?? student.coins + refundAmount;
+              await insertCoinTx(env.DB, {
+                studentId: student.id,
+                type: 'refund',
+                amount: refundAmount,
+                balanceAfter: currentCoins,
+                description: `Koin balik otomatis (timeout saat bahas ${row.subject})`,
+                createdAt: nowIso,
+              });
+            }
+
+            row.status = 'error';
+            row.coins_spent = 0;
+            row.error_message = timeoutMsg;
+            row.updated_at = nowIso;
+          }
+
+          return jsonResponse({ session: mapHomeworkRow(row), coins: currentCoins });
         }
 
         if (method === 'DELETE') {

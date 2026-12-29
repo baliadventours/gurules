@@ -7,26 +7,21 @@ interface CameraCaptureModalProps {
   onCapture: (dataUrl: string) => void;
 }
 
-export function compressImageToDataUrl(
-  source: HTMLVideoElement | HTMLImageElement,
-  maxDimension = 1280,
-  quality = 0.85
+const MAX_TARGET_DATA_URL_CHARS = 240_000; // ~180 KB binary image (fast upload + fast Vision AI)
+
+function renderCanvasToJpeg(
+  source: HTMLVideoElement | HTMLImageElement | ImageBitmap,
+  srcWidth: number,
+  srcHeight: number,
+  maxDimension: number,
+  quality: number
 ): string {
-  const srcWidth =
-    source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
-  const srcHeight =
-    source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
-
-  if (!srcWidth || !srcHeight) {
-    throw new Error('Kameranya masih siap-siap nih. Coba sebentar lagi ya!');
-  }
-
   let targetW = srcWidth;
   let targetH = srcHeight;
   if (Math.max(srcWidth, srcHeight) > maxDimension) {
     const ratio = maxDimension / Math.max(srcWidth, srcHeight);
-    targetW = Math.round(srcWidth * ratio);
-    targetH = Math.round(srcHeight * ratio);
+    targetW = Math.max(1, Math.round(srcWidth * ratio));
+    targetH = Math.max(1, Math.round(srcHeight * ratio));
   }
 
   const canvas = document.createElement('canvas');
@@ -40,31 +35,88 @@ export function compressImageToDataUrl(
   return canvas.toDataURL('image/jpeg', quality);
 }
 
-export function readAndCompressFile(file: File): Promise<string> {
+export function compressImageToDataUrl(
+  source: HTMLVideoElement | HTMLImageElement | ImageBitmap,
+  maxDimension = 960,
+  initialQuality = 0.78
+): string {
+  const srcWidth =
+    source instanceof HTMLVideoElement
+      ? source.videoWidth
+      : source instanceof HTMLImageElement
+        ? source.naturalWidth
+        : source.width;
+  const srcHeight =
+    source instanceof HTMLVideoElement
+      ? source.videoHeight
+      : source instanceof HTMLImageElement
+        ? source.naturalHeight
+        : source.height;
+
+  if (!srcWidth || !srcHeight) {
+    throw new Error('Kameranya masih siap-siap nih. Coba sebentar lagi ya!');
+  }
+
+  // Adaptive compression keeps text crisp while staying lightweight (~60-180 KB)
+  const attempts: Array<{ dim: number; q: number }> = [
+    { dim: maxDimension, q: initialQuality },
+    { dim: maxDimension, q: 0.65 },
+    { dim: Math.min(maxDimension, 800), q: 0.58 },
+    { dim: 680, q: 0.52 },
+  ];
+
+  let result = '';
+  for (const { dim, q } of attempts) {
+    result = renderCanvasToJpeg(source, srcWidth, srcHeight, dim, q);
+    if (result.length <= MAX_TARGET_DATA_URL_CHARS) {
+      return result;
+    }
+  }
+  return result;
+}
+
+export async function readAndCompressFile(file: File): Promise<string> {
+  const isImageByType = !file.type || file.type.startsWith('image/');
+  const isImageByName = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
+  if (!isImageByType && !isImageByName) {
+    throw new Error('Pilih file foto gambar (JPG, PNG, atau WebP) ya!');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Fotonya kegedean nih. Maksimal 15 MB ya!');
+  }
+
+  // Fast native decode path (handles EXIF orientation & large mobile photos smoothly)
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      try {
+        return compressImageToDataUrl(bitmap, 960, 0.78);
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      // Fall through to FileReader + HTMLImageElement fallback
+    }
+  }
+
   return new Promise((resolve, reject) => {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      reject(new Error('Pilih file foto JPG, PNG, atau WebP ya!'));
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      reject(new Error('Fotonya kegedean nih. Maksimal 10 MB ya!'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('File ini bukan gambar yang valid.'));
-      img.onload = () => {
-        try {
-          resolve(compressImageToDataUrl(img, 1280, 0.85));
-        } catch (err) {
-          reject(err);
-        }
-      };
-      img.src = String(reader.result || '');
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Format foto ini belum terbaca browser. Coba screenshot atau pakai JPG/PNG ya!'));
     };
-    reader.readAsDataURL(file);
+    img.onload = () => {
+      try {
+        const compressed = compressImageToDataUrl(img, 960, 0.78);
+        URL.revokeObjectURL(objectUrl);
+        resolve(compressed);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.src = objectUrl;
   });
 }
 
@@ -145,7 +197,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const handleSnap = () => {
     if (!videoRef.current || !ready) return;
     try {
-      const dataUrl = compressImageToDataUrl(videoRef.current, 1280, 0.85);
+      const dataUrl = compressImageToDataUrl(videoRef.current, 960, 0.78);
       stopStream();
       onCapture(dataUrl);
       onClose();
@@ -222,7 +274,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           <input
             ref={fallbackInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             capture="environment"
             className="hidden"
             onChange={handleFallbackFile}

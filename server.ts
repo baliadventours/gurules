@@ -481,47 +481,66 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
   db.homework.push(session);
   saveDb(db);
 
-  try {
-    const solved = await solveHomeworkWithCloudflareAI(getAiEnv(), {
-      student: toPublicStudent(student),
-      subject,
-      questionText,
-      imageDataUrl: validatedDataUrl,
-    });
+  const studentSnapshot = toPublicStudent(student);
+  const sessionId = session.id;
+  const studentId = student.id;
 
-    session.status = 'done';
-    session.answer = solved.answer;
-    session.modelUsed = solved.modelUsed;
-    session.isDemo = solved.isDemo;
-    session.updatedAt = new Date().toISOString();
-    saveDb(db);
+  res.status(202).json({ session, coins: student.coins });
 
-    res.json({ session, coins: student.coins });
-  } catch (aiErr) {
-    const refundTime = new Date().toISOString();
-    student.coins += SOLVE_COST_COINS;
-    student.updatedAt = refundTime;
-    db.coinTransactions.push({
-      id: randomId('tx'),
-      studentId: student.id,
-      type: 'refund',
-      amount: SOLVE_COST_COINS,
-      balanceAfter: student.coins,
-      description: `Koin balik otomatis (AI lagi sibuk pas bahas ${subject})`,
-      createdAt: refundTime,
-    });
+  void (async () => {
+    try {
+      const solved = await solveHomeworkWithCloudflareAI(getAiEnv(), {
+        student: studentSnapshot,
+        subject,
+        questionText,
+        imageDataUrl: validatedDataUrl,
+      });
 
-    const msg =
-      aiErr instanceof Error
-        ? aiErr.message
-        : 'Waduh, AI lagi agak sibuk nih. Tenang, koin kamu udah dibalikin otomatis!';
-    session.status = 'error';
-    session.coinsSpent = 0;
-    session.errorMessage = msg.slice(0, 300);
-    session.updatedAt = refundTime;
-    saveDb(db);
-    res.status(502).json({ error: msg, coins: student.coins });
-  }
+      const latestDb = loadDb();
+      const target = latestDb.homework.find(
+        (h) => h.id === sessionId && h.studentId === studentId && h.status === 'processing'
+      );
+      if (!target) return;
+      target.status = 'done';
+      target.answer = solved.answer;
+      target.modelUsed = solved.modelUsed;
+      target.isDemo = solved.isDemo;
+      target.updatedAt = new Date().toISOString();
+      saveDb(latestDb);
+    } catch (aiErr) {
+      const latestDb = loadDb();
+      const target = latestDb.homework.find(
+        (h) => h.id === sessionId && h.studentId === studentId && h.status === 'processing'
+      );
+      if (!target) return;
+
+      const refundTime = new Date().toISOString();
+      const targetStudent = latestDb.students.find((s) => s.id === studentId);
+      if (targetStudent && target.coinsSpent > 0) {
+        targetStudent.coins += target.coinsSpent;
+        targetStudent.updatedAt = refundTime;
+        latestDb.coinTransactions.push({
+          id: randomId('tx'),
+          studentId,
+          type: 'refund',
+          amount: target.coinsSpent,
+          balanceAfter: targetStudent.coins,
+          description: `Koin balik otomatis (AI lagi sibuk pas bahas ${subject})`,
+          createdAt: refundTime,
+        });
+      }
+
+      const msg =
+        aiErr instanceof Error
+          ? aiErr.message
+          : 'Waduh, AI lagi agak sibuk nih. Tenang, koin kamu udah dibalikin otomatis!';
+      target.status = 'error';
+      target.coinsSpent = 0;
+      target.errorMessage = msg.slice(0, 300);
+      target.updatedAt = refundTime;
+      saveDb(latestDb);
+    }
+  })();
 });
 
 app.post('/api/homework/:id/followup', async (req: Request, res: Response) => {
@@ -587,7 +606,33 @@ app.get('/api/homework/:id', async (req: Request, res: Response) => {
     res.status(404).json({ error: 'Sesi PR nggak ketemu.' });
     return;
   }
-  res.json({ session });
+
+  const ageMs = Date.now() - Date.parse(session.createdAt);
+  if (session.status === 'processing' && Number.isFinite(ageMs) && ageMs > 75_000) {
+    const nowIso = new Date().toISOString();
+    const timeoutMsg =
+      'Proses membaca foto terlalu lama. Tenang, koinmu sudah balik otomatis — coba kirim ulang atau foto lebih dekat ya!';
+    if (session.coinsSpent > 0) {
+      student.coins += session.coinsSpent;
+      student.updatedAt = nowIso;
+      db.coinTransactions.push({
+        id: randomId('tx'),
+        studentId: student.id,
+        type: 'refund',
+        amount: session.coinsSpent,
+        balanceAfter: student.coins,
+        description: `Koin balik otomatis (timeout saat bahas ${session.subject})`,
+        createdAt: nowIso,
+      });
+    }
+    session.status = 'error';
+    session.coinsSpent = 0;
+    session.errorMessage = timeoutMsg;
+    session.updatedAt = nowIso;
+    saveDb(db);
+  }
+
+  res.json({ session, coins: student.coins });
 });
 
 app.delete('/api/homework/:id', async (req: Request, res: Response) => {
