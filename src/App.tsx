@@ -619,20 +619,20 @@ export function App() {
 
   return (
     <div className="sky-daylight-canvas flex h-[100dvh] flex-col overflow-hidden text-[#182233]">
-      {/* Compact 3-zone top bar */}
+      {/* Top bar */}
       <header className="z-30 shrink-0 border-b border-[#E7E2D8]/80 bg-[#FBF9F4]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-6 px-3.5 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => {
               if (student) startFreshHomework();
             }}
-            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-[#2563EB]"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#182233] text-white">
-              <Sun className="h-3.5 w-3.5 text-[#FDE047]" aria-hidden="true" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#182233] text-white">
+              <Sun className="h-4 w-4 text-[#FDE047]" aria-hidden="true" />
             </span>
-            <span className="font-display text-base tracking-tight text-[#182233]">
+            <span className="font-display text-lg tracking-tight text-[#182233] sm:text-xl">
               PR Pintar
             </span>
           </button>
@@ -640,7 +640,7 @@ export function App() {
           {student ? (
             <nav
               aria-label="Navigasi desktop"
-              className="hidden items-center gap-6 text-xs font-bold text-[#5B6472] md:flex"
+              className="hidden items-center gap-6 text-sm font-bold text-[#5B6472] md:flex"
             >
               <button
                 type="button"
@@ -691,14 +691,14 @@ export function App() {
             <button
               type="button"
               onClick={openCoinsTab}
-              className="playful-press inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[#FEF3C7] px-3 py-1 text-xs font-bold text-[#92400E] ring-1 ring-[#FDE68A] hover:bg-[#FDE68A] whitespace-nowrap shrink-0"
+              className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#FEF3C7] px-3.5 py-1.5 text-sm font-bold text-[#92400E] ring-1 ring-[#FDE68A] hover:bg-[#FDE68A] whitespace-nowrap shrink-0"
               title="Saldo koin kamu"
             >
-              <Coins className="h-3.5 w-3.5 text-[#D97706]" aria-hidden="true" />
+              <Coins className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
               <span className="tabular-nums">{student.coins} Koin</span>
             </button>
           ) : (
-            <span className="text-[11px] font-semibold text-[#5B6472] whitespace-nowrap shrink-0">
+            <span className="text-xs font-bold text-[#5B6472] whitespace-nowrap shrink-0">
               SD · SMP · SMA · SMK
             </span>
           )}
@@ -724,8 +724,8 @@ export function App() {
           /* Compact conversational onboarding — fits 1 locked mobile screen */
           <section className="animate-calm-enter grid items-center gap-5 lg:grid-cols-12 lg:gap-10">
             <div className="lg:col-span-6">
-              <form onSubmit={handleRegister} className="space-y-5">
-                <h1 className="font-display text-2xl leading-[1.45] text-[#182233] sm:text-3xl lg:text-[2.15rem]">
+              <form onSubmit={handleRegister} className="space-y-6">
+                <h1 className="font-display text-[1.75rem] leading-[1.45] text-[#182233] sm:text-4xl lg:text-[2.5rem]">
                   Hai, siapa nama kamu?{' '}
                   <label htmlFor="onboarding-name" className="sr-only">
                     Nama kamu
@@ -738,7 +738,7 @@ export function App() {
                     maxLength={60}
                     autoComplete="given-name"
                     placeholder=""
-                    className="inline-underline-input mx-1 inline-block w-36 max-w-full align-baseline font-display text-2xl sm:w-48 sm:text-3xl"
+                    className="inline-underline-input mx-1 inline-block w-40 max-w-full align-baseline font-display text-[1.75rem] sm:w-52 sm:text-4xl"
                   />
                   <br />
                   kamu kelas berapa?{' '}
@@ -746,17 +746,17 @@ export function App() {
                     type="button"
                     onClick={() => setGradePickerOpen(true)}
                     aria-label="Pilih kelas kamu"
-                    className="inline-underline-input mx-1 inline-flex min-w-[9.5rem] max-w-full items-center justify-between gap-1.5 align-baseline text-left font-display text-2xl sm:min-w-[12.5rem] sm:text-3xl"
+                    className="inline-underline-input mx-1 inline-flex min-w-[10.5rem] max-w-full items-center justify-between gap-1.5 align-baseline text-left font-display text-[1.75rem] sm:min-w-[13.5rem] sm:text-4xl"
                   >
                     <span className={regGrade ? 'text-[#1D4ED8]' : 'text-[#A8A095]'}>
                       {regGrade || 'Pilih kelas'}
                     </span>
-                    <ChevronDown className="h-5 w-5 shrink-0 text-[#5B6472]" aria-hidden="true" />
+                    <ChevronDown className="h-6 w-6 shrink-0 text-[#5B6472]" aria-hidden="true" />
                   </button>
                 </h1>
 
                 {regError && (
-                  <p className="text-xs font-bold text-[#B91C1C]" role="alert">
+                  <p className="text-sm font-bold text-[#B91C1C]" role="alert">
                     {regError}
                   </p>
                 )}
@@ -765,7 +765,7 @@ export function App() {
                   <button
                     type="submit"
                     disabled={regSubmitting}
-                    className="playful-press inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="playful-press inline-flex min-h-[50px] items-center justify-center rounded-2xl bg-[#2563EB] px-7 py-3 font-display text-base text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {regSubmitting ? 'Menyiapkan...' : 'Mulai Belajar'}
                   </button>
@@ -824,18 +824,18 @@ export function App() {
         ) : workStep === 'compose' ? (
           /* Compact single-screen homework composer — fits cleanly inside 1 locked mobile viewport */
           <section className="animate-calm-enter mx-auto w-full max-w-2xl">
-            <p className="text-[11px] font-semibold text-[#5B6472]">
+            <p className="text-xs font-semibold text-[#5B6472] sm:text-sm">
               {student.gradeLabel} · Kurikulum Merdeka ({student.fase})
             </p>
-            <h1 className="mt-1 font-display text-xl leading-snug text-[#182233] sm:text-2xl">
+            <h1 className="mt-1 font-display text-2xl leading-snug text-[#182233] sm:text-3xl">
               Hai {student.name}, mau bikin PR apa hari ini?
             </h1>
 
-            {/* Compact subject selector */}
+            {/* Playful subject selector */}
             <div
               role="radiogroup"
               aria-label="Pilih mata pelajaran"
-              className="mt-3 flex flex-wrap gap-1.5"
+              className="mt-3.5 flex flex-wrap gap-2"
             >
               {student.subjects.map((subject) => {
                 const isActive = activeSubject?.id === subject.id;
@@ -850,7 +850,7 @@ export function App() {
                       setInputError(null);
                       setSolveError(null);
                     }}
-                    className={`playful-press min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`playful-press min-h-[40px] rounded-2xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
                       isActive
                         ? 'border-[#182233] bg-[#182233] text-white'
                         : 'border-[#E7E2D8] bg-white text-[#334155] hover:border-[#2563EB] hover:text-[#1D4ED8]'
@@ -864,7 +864,7 @@ export function App() {
 
             {solveError && (
               <div
-                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
+                className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
                 role="alert"
               >
                 <span>{solveError}</span>
@@ -877,7 +877,7 @@ export function App() {
                       setNeedsAuth(false);
                       setSolveError(null);
                     }}
-                    className="playful-press inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-1 text-xs font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
                   >
                     Daftar Ulang
                   </button>
@@ -885,16 +885,16 @@ export function App() {
                   <button
                     type="button"
                     onClick={openCoinsTab}
-                    className="playful-press inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[#D97706] px-3 py-1 text-xs font-bold text-white hover:bg-[#B45309] whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D97706] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#B45309] whitespace-nowrap shrink-0"
                   >
-                    <Coins className="h-3.5 w-3.5" />
+                    <Coins className="h-4 w-4" />
                     Isi Koin
                   </button>
                 ) : null}
               </div>
             )}
 
-            {/* Compact unified composer card */}
+            {/* Unified composer card */}
             <form
               onSubmit={handleSolveSubmit}
               onDragOver={(e) => {
@@ -907,40 +907,40 @@ export function App() {
                 setDragActive(false);
                 handleFileUpload(e.dataTransfer.files?.[0]);
               }}
-              className={`mt-3.5 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(24,34,51,0.1)] ring-1 transition-colors sm:p-5 ${
+              className={`mt-4 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(24,34,51,0.1)] ring-1 transition-colors sm:p-5 ${
                 dragActive ? 'ring-2 ring-[#2563EB] bg-[#F5FAFF]' : 'ring-[#E7E2D8]'
               }`}
             >
               <label
                 htmlFor="homework-text"
-                className="block font-display text-sm text-[#182233] sm:text-base"
+                className="block font-display text-base text-[#182233] sm:text-lg"
               >
                 OK, {student.name}. Foto soalnya, upload, atau ketik di sini:
               </label>
 
               {imageCompressing && (
-                <div className="mt-3.5 rounded-2xl bg-[#FBF9F4] px-4 py-3 text-xs font-bold text-[#5B6472] ring-1 ring-[#E7E2D8]">
+                <div className="mt-3 rounded-2xl bg-[#FBF9F4] px-4 py-3 text-sm font-bold text-[#5B6472] ring-1 ring-[#E7E2D8]">
                   Mengoptimalkan foto biar cepat dibaca...
                 </div>
               )}
 
               {imageDataUrl && !imageCompressing && (
-                <div className="mt-2.5 flex items-center gap-2.5 rounded-2xl bg-[#FBF9F4] p-2 ring-1 ring-[#E7E2D8]">
+                <div className="mt-3 flex items-center gap-2.5 rounded-2xl bg-[#FBF9F4] p-2.5 ring-1 ring-[#E7E2D8]">
                   <img
                     src={imageDataUrl}
                     alt="Pratinjau foto soal"
-                    className="h-12 w-16 shrink-0 rounded-lg object-cover"
+                    className="h-14 w-16 shrink-0 rounded-xl object-cover"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-[#182233]">
+                    <p className="text-sm font-bold text-[#182233]">
                       Foto soal siap · {estimateDataUrlKb(imageDataUrl)} KB
                     </p>
-                    <p className="text-[11px] text-[#5B6472]">Potong pas 1 soal biar makin akurat.</p>
+                    <p className="text-xs text-[#5B6472]">Potong pas 1 soal biar makin akurat.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setCropSource(imageDataUrl)}
-                    className="playful-press inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-[#E7E2D8] bg-white px-2.5 py-1 text-xs font-bold text-[#182233] hover:border-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap"
+                    className="playful-press inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-[#E7E2D8] bg-white px-3 py-1.5 text-xs font-bold text-[#182233] hover:border-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap"
                   >
                     <Crop className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
                     Potong
@@ -949,7 +949,7 @@ export function App() {
                     type="button"
                     onClick={() => setImageDataUrl(null)}
                     aria-label="Hapus foto"
-                    className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl text-[#5B6472] hover:bg-[#FEE2E2] hover:text-[#DC2626]"
+                    className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-[#5B6472] hover:bg-[#FEE2E2] hover:text-[#DC2626]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -970,17 +970,17 @@ export function App() {
                     ? 'Catatan opsional (misal: kerjakan nomor 2 saja)...'
                     : activeSubject?.sampleQuestion || 'Ketik soal PR kamu di sini...'
                 }
-                className="mt-2.5 w-full resize-none rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2.5 text-base leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white sm:text-sm"
+                className="mt-3 w-full resize-none rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-4 py-3 text-base leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white"
               />
 
               {inputError && (
-                <p className="mt-2 text-xs font-bold text-[#B91C1C]" role="alert">
+                <p className="mt-2 text-sm font-bold text-[#B91C1C]" role="alert">
                   {inputError}
                 </p>
               )}
 
-              {/* Compact action toolbar inside composer */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
+              {/* Action toolbar inside composer */}
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -988,7 +988,7 @@ export function App() {
                       setInputMode('camera');
                       setCameraOpen(true);
                     }}
-                    className="playful-press inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E7E2D8] bg-[#FBF9F4] px-3 py-1.5 text-xs font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
                   >
                     <Camera className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
                     Foto
@@ -998,7 +998,7 @@ export function App() {
                     type="button"
                     onClick={() => uploadInputRef.current?.click()}
                     disabled={imageCompressing}
-                    className="playful-press inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E7E2D8] bg-[#FBF9F4] px-3 py-1.5 text-xs font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0"
                   >
                     <ImagePlus className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
                     {imageCompressing ? 'Memproses...' : 'Upload'}
@@ -1019,7 +1019,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={openCoinsTab}
-                    className="playful-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#D97706] px-4 py-2 font-display text-xs text-white hover:bg-[#B45309] whitespace-nowrap shrink-0 sm:text-sm"
+                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#D97706] px-5 py-2 font-display text-sm text-white hover:bg-[#B45309] whitespace-nowrap shrink-0 sm:text-base"
                   >
                     <Coins className="h-4 w-4" />
                     Isi Koin Dulu
@@ -1028,9 +1028,9 @@ export function App() {
                   <button
                     type="submit"
                     disabled={imageCompressing}
-                    className="playful-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 font-display text-xs text-white shadow-sm hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 sm:text-sm"
+                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#2563EB] px-5 py-2 font-display text-sm text-white shadow-sm hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 sm:text-base"
                   >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Send className="h-4 w-4" aria-hidden="true" />
                     Kerjain · {SOLVE_COST_COINS} Koin
                   </button>
                 )}
@@ -1038,16 +1038,16 @@ export function App() {
             </form>
           </section>
         ) : workStep === 'processing' ? (
-          /* Compact warm processing state */
+          /* Warm processing state */
           <section
-            className="animate-calm-enter mx-auto w-full max-w-xl rounded-3xl bg-white p-5 text-center shadow-[0_8px_24px_-12px_rgba(24,34,51,0.1)] ring-1 ring-[#E7E2D8] sm:p-7"
+            className="animate-calm-enter mx-auto w-full max-w-xl rounded-3xl bg-white p-6 text-center shadow-[0_8px_24px_-12px_rgba(24,34,51,0.1)] ring-1 ring-[#E7E2D8] sm:p-8"
             aria-live="polite"
           >
-            <h1 className="font-display text-lg leading-snug text-[#182233] sm:text-2xl">
+            <h1 className="font-display text-xl leading-snug text-[#182233] sm:text-2xl">
               Hi {student.name}, aku sedang mengerjakan PR kamu, jangan ditutup ya! Nanti jawabannya akan muncul di sini:
             </h1>
 
-            <div className="mx-auto mt-4 max-w-[200px]">
+            <div className="mx-auto mt-4 max-w-[210px]">
               <IllustrationFrame
                 src={playfulSolvingClouds}
                 alt="Sedang menyusun pembahasan soal di meja belajar"
@@ -1055,11 +1055,11 @@ export function App() {
               />
             </div>
 
-            <div className="mx-auto mt-4 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[#ECE8DE]">
+            <div className="mx-auto mt-4 h-2 w-full max-w-xs overflow-hidden rounded-full bg-[#ECE8DE]">
               <div className="animate-gentle-progress h-full w-1/2 rounded-full bg-[#2563EB]" />
             </div>
 
-            <p className="mt-2.5 text-xs font-bold text-[#5B6472]">
+            <p className="mt-3 text-sm font-bold text-[#5B6472]">
               {processingSeconds < 6
                 ? imageDataUrl
                   ? 'Lagi membaca tulisan di foto soalmu...'

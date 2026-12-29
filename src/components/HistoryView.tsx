@@ -79,19 +79,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   return (
     <section className="animate-calm-enter">
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl text-[#17253B] sm:text-2xl">
+          <h1 className="font-display text-2xl text-[#17253B] sm:text-[1.7rem]">
             Catatan PR {studentName}
           </h1>
-          <p className="mt-0.5 text-xs text-[#526581]">
+          <p className="mt-0.5 text-sm text-[#526581]">
             Semua pembahasan tersimpan rapi buat belajar ulangan.
           </p>
         </div>
         <button
           type="button"
           onClick={onStartNew}
-          className="playful-press inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#2563EB] px-4 py-1.5 font-display text-xs text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+          className="playful-press inline-flex min-h-[42px] items-center justify-center rounded-2xl bg-[#2563EB] px-4 py-2 font-display text-sm text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
         >
           Kerjain PR Baru
         </button>
@@ -107,24 +107,24 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       )}
 
       {loading ? (
-        <div className="rounded-3xl bg-white p-6 text-center text-xs text-[#526581] shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
+        <div className="rounded-3xl bg-white p-6 text-center text-sm text-[#526581] shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
           Lagi nyiapin catatan PR kamu...
         </div>
       ) : sessions.length === 0 ? (
         <div className="rounded-3xl bg-white px-5 py-10 text-center shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF3FF] text-[#2563EB]">
-            <BookOpen className="h-6 w-6" />
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF3FF] text-[#2563EB]">
+            <BookOpen className="h-7 w-7" />
           </div>
-          <h2 className="mt-3 font-display text-lg text-[#17253B]">
+          <h2 className="mt-3.5 font-display text-xl text-[#17253B]">
             Belum ada PR tersimpan nih
           </h2>
-          <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-[#526581]">
+          <p className="mx-auto mt-1.5 max-w-xs text-sm leading-relaxed text-[#526581]">
             Foto atau ketik soal pertamamu! Nanti pembahasannya otomatis ke-save di sini.
           </p>
           <button
             type="button"
             onClick={onStartNew}
-            className="playful-press mt-4 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#2563EB] px-5 py-2 font-display text-xs text-white hover:bg-[#1D4ED8]"
+            className="playful-press mt-5 inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8]"
           >
             Mulai Kerjain PR
           </button>
@@ -154,16 +154,16 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 <HistoryThumbnail imageUrl={item.imageUrl} subject={item.subject} />
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-semibold text-[#64748B]">
+                  <p className="text-xs font-semibold text-[#64748B]">
                     {item.subject} · {formatDate(item.createdAt)}
                     {item.coinsSpent > 0 ? ` · ${item.coinsSpent} Koin` : ''}
                     {item.isDemo ? ' · Contoh lokal' : ''}
                   </p>
-                  <p className="mt-0.5 truncate font-display text-sm text-[#17253B]">
+                  <p className="mt-0.5 truncate font-display text-base text-[#17253B]">
                     {previewText}
                   </p>
                   {item.answer?.shortAnswer && (
-                    <p className="mt-0.5 truncate text-xs font-medium text-[#1D4ED8]">
+                    <p className="mt-0.5 truncate text-sm font-medium text-[#1D4ED8]">
                       {formatReadableMath(item.answer.shortAnswer)}
                     </p>
                   )}

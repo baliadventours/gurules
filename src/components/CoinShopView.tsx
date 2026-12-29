@@ -72,24 +72,24 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   return (
     <section className="animate-calm-enter space-y-4">
       {/* Wallet balance card */}
-      <div className="rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-5">
+      <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold text-[#526581]">
+            <p className="text-sm font-semibold text-[#526581]">
               Celengan Koin {studentName}
             </p>
-            <div className="mt-1 flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#D97706]">
-                <Coins className="h-4 w-4" aria-hidden="true" />
+            <div className="mt-1 flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#D97706]">
+                <Coins className="h-5 w-5" aria-hidden="true" />
               </span>
-              <span className="font-display text-2xl text-[#17253B] tabular-nums sm:text-3xl">
+              <span className="font-display text-3xl text-[#17253B] tabular-nums sm:text-4xl">
                 {coins}
               </span>
-              <span className="font-display text-base text-[#526581]">
+              <span className="font-display text-lg text-[#526581]">
                 Koin
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-[#526581]">
+            <p className="mt-1.5 text-xs text-[#526581] sm:text-sm">
               1 soal PR = {SOLVE_COST_COINS} Koin · Tanya lanjutan gratis · Gagal dijawab? Koin otomatis balik!
             </p>
           </div>
@@ -97,7 +97,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
           <button
             type="button"
             onClick={onBackToStudy}
-            className="playful-press inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#EAF3FF] px-4 py-1.5 text-xs font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[42px] items-center justify-center rounded-2xl bg-[#EAF3FF] px-4 py-2 text-sm font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] whitespace-nowrap shrink-0"
           >
             Lanjut Kerjain PR
           </button>
@@ -105,16 +105,16 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
       </div>
 
       {/* Package picker */}
-      <div className="rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-5">
-        <h2 className="font-display text-lg text-[#17253B] sm:text-xl">
+      <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+        <h2 className="font-display text-xl text-[#17253B] sm:text-2xl">
           Isi Koin Buat Beresin PR
         </h2>
-        <p className="mt-0.5 text-xs text-[#526581]">
+        <p className="mt-0.5 text-sm text-[#526581]">
           Pilih paket yang pas — koin nggak pernah hangus.
         </p>
 
         {paymentMode === 'sandbox-preview' && (
-          <div className="mt-3 rounded-xl bg-[#FFFBEB] px-3 py-2 text-[11px] leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
+          <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
             <strong className="font-bold">Mode Simulasi:</strong> Bisa langsung tes beli koin tanpa bayar beneran.
           </div>
         )}
@@ -138,24 +138,24 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
                 }`}
               >
                 <div>
-                  <span className="font-display text-sm text-[#17253B] sm:text-base">
+                  <span className="font-display text-base text-[#17253B] sm:text-lg">
                     {pkg.name}
                   </span>
                   {pkg.bonusLabel && (
-                    <p className="mt-0.5 text-[10.5px] font-bold text-[#D97706]">
+                    <p className="mt-0.5 text-xs font-bold text-[#D97706]">
                       {pkg.featured ? `Favorit · ${pkg.bonusLabel}` : pkg.bonusLabel}
                     </p>
                   )}
-                  <p className="mt-1 hidden text-[11px] leading-snug text-[#526581] sm:block">
+                  <p className="mt-1 hidden text-xs leading-snug text-[#526581] sm:block">
                     {pkg.tagline}
                   </p>
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-1 border-t border-[#E6EFFA] pt-2">
-                  <span className="font-display text-base text-[#1D4ED8] tabular-nums sm:text-lg">
+                  <span className="font-display text-lg text-[#1D4ED8] tabular-nums sm:text-xl">
                     +{pkg.coins} Koin
                   </span>
-                  <span className="font-mono text-xs font-semibold text-[#17253B] tabular-nums">
+                  <span className="font-mono text-sm font-semibold text-[#17253B] tabular-nums">
                     {formatRupiah(pkg.priceIdr)}
                   </span>
                 </div>
@@ -167,12 +167,12 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
         {/* Payment method buttons */}
         <div className="mt-4">
           <div className="flex items-center gap-1.5">
-            <CreditCard className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
-            <h3 className="font-display text-sm text-[#17253B]">
+            <CreditCard className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+            <h3 className="font-display text-base text-[#17253B]">
               Pilih cara bayar
             </h3>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2 flex flex-wrap gap-2">
             {PAYMENT_METHODS.map((method) => {
               const selected = paymentMethod === method.id;
               return (
@@ -180,7 +180,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
                   key={method.id}
                   type="button"
                   onClick={() => setPaymentMethod(method.id)}
-                  className={`playful-press min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`playful-press min-h-[40px] rounded-xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
                     selected
                       ? 'border-[#2563EB] bg-[#2563EB] text-white'
                       : 'border-[#D9E8F7] bg-[#F8FBFF] text-[#334155] hover:border-[#93C5FD]'
@@ -191,14 +191,14 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
               );
             })}
           </div>
-          <p className="mt-1.5 text-[11px] text-[#526581]">
+          <p className="mt-1.5 text-xs text-[#526581]">
             {PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.note}
           </p>
         </div>
 
         {successMsg && (
           <div
-            className="mt-3.5 flex items-start gap-2 rounded-xl bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-semibold text-[#065F46] ring-1 ring-[#A7F3D0]"
+            className="mt-3.5 flex items-start gap-2 rounded-2xl bg-[#ECFDF5] px-4 py-3 text-sm font-semibold text-[#065F46] ring-1 ring-[#A7F3D0]"
             role="status"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
@@ -208,19 +208,19 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
 
         {errorMsg && (
           <div
-            className="mt-3.5 rounded-xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
+            className="mt-3.5 rounded-2xl bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
             role="alert"
           >
             {errorMsg}
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E6EFFA] pt-3.5">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E6EFFA] pt-4">
           <div>
-            <p className="text-[11px] text-[#526581]">Total bayar</p>
-            <p className="font-display text-lg text-[#17253B] tabular-nums">
+            <p className="text-xs text-[#526581]">Total bayar</p>
+            <p className="font-display text-xl text-[#17253B] tabular-nums">
               {formatRupiah(activePkg.priceIdr)}{' '}
-              <span className="text-xs font-semibold text-[#526581]">
+              <span className="text-sm font-semibold text-[#526581]">
                 (+{activePkg.coins} Koin)
               </span>
             </p>
@@ -229,7 +229,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
             type="button"
             disabled={buying}
             onClick={handleCheckout}
-            className="playful-press inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#2563EB] px-6 py-2 font-display text-sm text-white shadow-sm hover:bg-[#1D4ED8] disabled:opacity-50 sm:w-auto whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-base text-white shadow-sm hover:bg-[#1D4ED8] disabled:opacity-50 sm:w-auto whitespace-nowrap shrink-0"
           >
             {buying ? 'Memproses...' : `Beli ${activePkg.name}`}
           </button>
@@ -237,8 +237,8 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
       </div>
 
       {/* Transaction ledger */}
-      <div className="rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-5">
-        <h3 className="font-display text-base text-[#17253B]">
+      <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+        <h3 className="font-display text-lg text-[#17253B]">
           Catatan Koin Kamu
         </h3>
 

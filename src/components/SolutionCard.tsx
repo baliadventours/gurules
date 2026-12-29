@@ -146,7 +146,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#2563EB]">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#2563EB]">
                 Soal · {answer.subject || session.subject}
               </p>
               <div className="flex items-center gap-1 shrink-0">
@@ -154,17 +154,17 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   <button
                     type="button"
                     onClick={() => setQuestionExpanded((v) => !v)}
-                    className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10px] font-bold text-[#526581] hover:bg-[#EAF3FF] hover:text-[#1D4ED8]"
+                    className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-[#526581] hover:bg-[#EAF3FF] hover:text-[#1D4ED8]"
                   >
                     {questionExpanded ? (
                       <>
                         Ringkas
-                        <ChevronUp className="h-3 w-3" />
+                        <ChevronUp className="h-3.5 w-3.5" />
                       </>
                     ) : (
                       <>
                         Penuh
-                        <ChevronDown className="h-3 w-3" />
+                        <ChevronDown className="h-3.5 w-3.5" />
                       </>
                     )}
                   </button>
@@ -173,16 +173,16 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   <button
                     type="button"
                     onClick={onBackToHistory}
-                    className="playful-press inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold text-[#334155] hover:bg-[#EAF3FF] whitespace-nowrap"
+                    className="playful-press inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold text-[#334155] hover:bg-[#EAF3FF] whitespace-nowrap"
                   >
-                    <ArrowLeft className="h-3 w-3" />
+                    <ArrowLeft className="h-3.5 w-3.5" />
                     Riwayat
                   </button>
                 )}
               </div>
             </div>
             <p
-              className={`mt-0.5 whitespace-pre-wrap text-xs font-semibold leading-snug text-[#17253B] sm:text-[13px] ${
+              className={`mt-0.5 whitespace-pre-wrap text-sm font-semibold leading-snug text-[#17253B] sm:text-[15px] ${
                 isLongQuestion && !questionExpanded ? 'line-clamp-2' : ''
               }`}
             >
@@ -194,33 +194,33 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
       <article className="mt-3 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
         {/* Top context row */}
-        <div className="border-b border-[#E6EFFA] pb-3">
-          <p className="text-[11px] font-semibold text-[#526581]">
+        <div className="border-b border-[#E6EFFA] pb-3.5">
+          <p className="text-xs font-semibold text-[#526581]">
             {student.gradeLabel} · {student.fase}
             {formattedDate ? ` · ${formattedDate}` : ''}
           </p>
-          <h2 className="mt-0.5 font-display text-lg text-[#17253B] sm:text-2xl">
+          <h2 className="mt-0.5 font-display text-xl text-[#17253B] sm:text-2xl">
             Beres! Ini jawabannya, {student.name}
           </h2>
         </div>
 
         {/* Preview mode notice */}
         {session.isDemo && (
-          <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
+          <div className="mt-3.5 rounded-2xl bg-[#FFFBEB] px-4 py-3 text-sm leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
             <strong className="font-bold">Mode pratinjau lokal.</strong> Sambungkan Cloudflare Workers AI biar jawaban langsung dihitung otomatis.
           </div>
         )}
 
         {/* Quick answer highlight */}
-        <section className="mt-3.5 rounded-2xl bg-[#EEF6FF] px-4 py-3.5">
-          <p className="text-[11px] font-bold text-[#1D4ED8]">
+        <section className="mt-4 rounded-2xl bg-[#EEF6FF] px-4 py-4">
+          <p className="text-xs font-bold text-[#1D4ED8]">
             Jawaban cepatnya
           </p>
-          <p className="mt-1 whitespace-pre-wrap font-display text-base leading-snug text-[#17253B] sm:text-xl">
+          <p className="mt-1 whitespace-pre-wrap font-display text-lg leading-snug text-[#17253B] sm:text-2xl">
             {formatReadableMath(answer.shortAnswer)}
           </p>
           {answer.conceptSummary && (
-            <p className="mt-1.5 text-xs leading-relaxed text-[#334155]">
+            <p className="mt-1.5 text-sm leading-relaxed text-[#334155]">
               {formatReadableMath(answer.conceptSummary)}
             </p>
           )}
@@ -228,18 +228,18 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
         {/* Structured Indonesian notebook steps: Diketahui -> Ditanya -> Rumus -> Dijawab */}
         {(hasGiven || hasAsked || hasFormulas || hasSteps) && (
-          <section className="mt-4">
-            <h3 className="font-display text-sm text-[#17253B] sm:text-base">
+          <section className="mt-5">
+            <h3 className="font-display text-base text-[#17253B] sm:text-lg">
               Langkah-langkah pengerjaan
             </h3>
 
             <div className="mt-2 divide-y divide-[#E6EFFA] overflow-hidden rounded-2xl border border-[#DCE9F7] bg-[#FAFCFF]">
               {hasGiven && (
-                <div className="px-3.5 py-2.5 sm:px-4">
-                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                <div className="px-4 py-3">
+                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
                     Diketahui:
                   </p>
-                  <ul className="mt-1 space-y-0.5 pl-4 text-[13px] leading-relaxed text-[#17253B] list-disc marker:text-[#60A5FA]">
+                  <ul className="mt-1 space-y-0.5 pl-5 text-[15px] leading-relaxed text-[#17253B] list-disc marker:text-[#60A5FA]">
                     {answer.given!.map((item, idx) => (
                       <li key={`${idx}-${item.slice(0, 12)}`}>{formatReadableMath(item)}</li>
                     ))}
@@ -248,26 +248,26 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
               )}
 
               {hasAsked && (
-                <div className="px-3.5 py-2.5 sm:px-4">
-                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                <div className="px-4 py-3">
+                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
                     Ditanya:
                   </p>
-                  <p className="mt-0.5 text-[13px] leading-relaxed text-[#17253B]">
+                  <p className="mt-0.5 text-[15px] leading-relaxed text-[#17253B]">
                     {formatReadableMath(answer.asked!)}
                   </p>
                 </div>
               )}
 
               {hasFormulas && (
-                <div className="px-3.5 py-2.5 sm:px-4">
-                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                <div className="px-4 py-3">
+                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
                     Rumus:
                   </p>
-                  <div className="mt-1 space-y-0.5">
+                  <div className="mt-1 space-y-1">
                     {answer.formulas.map((formula, idx) => (
                       <p
                         key={`${idx}-${formula.slice(0, 12)}`}
-                        className="overflow-x-auto font-mono text-xs leading-relaxed text-[#1D4ED8] sm:text-sm"
+                        className="overflow-x-auto font-mono text-sm leading-relaxed text-[#1D4ED8] sm:text-base"
                       >
                         {formatReadableMath(formula)}
                       </p>
@@ -277,23 +277,23 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
               )}
 
               {hasSteps && (
-                <div className="bg-white px-3.5 py-2.5 sm:px-4">
-                  <p className="font-display text-xs text-[#1D4ED8] sm:text-[13px]">
+                <div className="bg-white px-4 py-3">
+                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
                     Dijawab:
                   </p>
-                  <ol className="mt-1 divide-y divide-[#E6EFFA]">
+                  <ol className="mt-1.5 divide-y divide-[#E6EFFA]">
                     {answer.steps.map((step, idx) => {
                       const num = String(step.stepNumber || idx + 1).padStart(2, '0');
                       return (
-                        <li key={`${num}-${idx}`} className="flex gap-3 py-2.5 first:pt-1 last:pb-0.5">
-                          <span className="shrink-0 pt-0.5 font-mono text-xs font-bold text-[#2563EB] tabular-nums">
+                        <li key={`${num}-${idx}`} className="flex gap-3 py-3 first:pt-1 last:pb-0.5">
+                          <span className="shrink-0 pt-0.5 font-mono text-sm font-bold text-[#2563EB] tabular-nums">
                             {num}.
                           </span>
                           <div className="min-w-0 flex-1">
-                            <h4 className="font-display text-sm text-[#17253B]">
+                            <h4 className="font-display text-[15px] text-[#17253B] sm:text-base">
                               {formatReadableMath(step.title)}
                             </h4>
-                            <p className="mt-0.5 whitespace-pre-wrap text-[13px] leading-relaxed text-[#334155]">
+                            <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed text-[#334155]">
                               {formatReadableMath(step.explanation)}
                             </p>
                           </div>
@@ -309,11 +309,11 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
       {/* Friendly tutor tip */}
       {answer.tutorTip && (
-        <section className="mt-4 rounded-2xl bg-[#FFFBEB] px-3.5 py-3 ring-1 ring-[#FDE68A]/70">
-          <p className="text-[11px] font-bold text-[#B45309]">
+        <section className="mt-4 rounded-2xl bg-[#FFFBEB] px-4 py-3.5 ring-1 ring-[#FDE68A]/70">
+          <p className="text-xs font-bold text-[#B45309]">
             Trik biar gampang inget
           </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-[#78350F]">
+          <p className="mt-1 text-sm leading-relaxed text-[#78350F]">
             {formatReadableMath(answer.tutorTip)}
           </p>
         </section>
@@ -321,24 +321,24 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
       {/* Interactive practice mini-quiz */}
       {practice && practice.question && Array.isArray(practice.options) && practice.options.length >= 2 && (
-        <section className="mt-4 border-t border-[#E6EFFA] pt-4">
+        <section className="mt-5 border-t border-[#E6EFFA] pt-4">
           <div className="flex items-center gap-1.5">
-            <HelpCircle className="h-4 w-4 text-[#2563EB]" />
-            <h3 className="font-display text-sm text-[#17253B] sm:text-base">
+            <HelpCircle className="h-5 w-5 text-[#2563EB]" />
+            <h3 className="font-display text-base text-[#17253B] sm:text-lg">
               Tes 1 soal mirip yuk!
             </h3>
           </div>
-          <p className="mt-1 text-[13px] leading-relaxed text-[#17253B]">
+          <p className="mt-1.5 text-[15px] leading-relaxed text-[#17253B]">
             {formatReadableMath(practice.question)}
           </p>
-          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {practice.options.map((opt, idx) => {
               const isSelected = selectedOption === opt;
               const isCorrect = isOptionCorrect(opt);
               const showFeedback = selectedOption !== null;
 
               let buttonClasses =
-                'playful-press flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-colors';
+                'playful-press flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left text-sm font-bold transition-colors';
               if (!showFeedback) {
                 buttonClasses +=
                   ' border-[#DCE9F7] bg-white text-[#17253B] hover:border-[#2563EB] hover:bg-[#F4F9FF]';
@@ -372,7 +372,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             })}
           </div>
           {selectedOption !== null && (
-            <div className="mt-2.5 rounded-xl bg-[#F4F9FF] px-3.5 py-2.5 text-xs leading-relaxed text-[#334155]">
+            <div className="mt-3 rounded-2xl bg-[#F4F9FF] px-4 py-3 text-sm leading-relaxed text-[#334155]">
               <p className="font-bold text-[#17253B]">
                 {isOptionCorrect(selectedOption)
                   ? 'Mantap, bener banget!'
@@ -387,19 +387,19 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
       )}
 
       {/* Follow-up Q&A (Free!) */}
-      <section className="mt-4 border-t border-[#E6EFFA] pt-4">
-        <h3 className="font-display text-sm text-[#17253B] sm:text-base">
+      <section className="mt-5 border-t border-[#E6EFFA] pt-4">
+        <h3 className="font-display text-base text-[#17253B] sm:text-lg">
           Masih bingung? Tanya lanjutan (gratis!)
         </h3>
 
         {session.followUps && session.followUps.length > 0 && (
-          <div className="mt-2.5 divide-y divide-[#DCE9F7] rounded-2xl bg-[#F4F9FF] px-3.5">
+          <div className="mt-3 divide-y divide-[#DCE9F7] rounded-2xl bg-[#F4F9FF] px-4">
             {session.followUps.map((entry, idx) => (
-              <div key={`${entry.createdAt}-${idx}`} className="py-2.5">
-                <p className="text-xs font-bold text-[#17253B]">
+              <div key={`${entry.createdAt}-${idx}`} className="py-3">
+                <p className="text-sm font-bold text-[#17253B]">
                   {student.name}: {entry.question}
                 </p>
-                <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-[#334155]">
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[#334155]">
                   {formatReadableMath(entry.answer)}
                 </p>
               </div>
@@ -407,7 +407,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleFollowUpSubmit} className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+        <form onSubmit={handleFollowUpSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
           <label htmlFor="followup-input" className="sr-only">
             Tanya lanjutan
           </label>
@@ -418,39 +418,39 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             onChange={(e) => setFollowUpText(e.target.value)}
             maxLength={500}
             placeholder="Contoh: Kok angka 7 pindah ruas jadi positif sih?"
-            className="min-h-[42px] flex-1 rounded-xl border border-[#D9E8F7] bg-[#FAFCFF] px-3.5 py-2 text-base text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white sm:text-xs"
+            className="min-h-[46px] flex-1 rounded-2xl border border-[#D9E8F7] bg-[#FAFCFF] px-4 py-2.5 text-base text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white sm:text-sm"
           />
           <button
             type="submit"
             disabled={sendingFollowUp || !followUpText.trim()}
-            className="playful-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 font-display text-xs text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            <Send className="h-3.5 w-3.5" />
+            <Send className="h-4 w-4" />
             {sendingFollowUp ? 'Mengirim...' : 'Tanya Gratis'}
           </button>
         </form>
         {followUpError && (
-          <p className="mt-1.5 text-xs font-semibold text-[#B91C1C]" role="alert">
+          <p className="mt-2 text-sm font-semibold text-[#B91C1C]" role="alert">
             {followUpError}
           </p>
         )}
       </section>
 
       {/* Bottom next actions */}
-      <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[#E6EFFA] pt-4">
+      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#E6EFFA] pt-4">
         <button
           type="button"
           onClick={onNewSubject}
-          className="playful-press inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#2563EB] px-5 py-2 font-display text-xs text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0 sm:text-sm"
+          className="playful-press inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0 sm:text-base"
         >
           Kerjain PR Lainnya
         </button>
         <button
           type="button"
           onClick={onRetakePhoto}
-          className="playful-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#D9E8F7] bg-white px-4 py-2 font-display text-xs text-[#17253B] hover:border-[#93C5FD] hover:bg-[#F4F9FF] whitespace-nowrap shrink-0 sm:text-sm"
+          className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#D9E8F7] bg-white px-5 py-2.5 font-display text-sm text-[#17253B] hover:border-[#93C5FD] hover:bg-[#F4F9FF] whitespace-nowrap shrink-0 sm:text-base"
         >
-          <Camera className="h-3.5 w-3.5 text-[#2563EB]" />
+          <Camera className="h-4 w-4 text-[#2563EB]" />
           Foto Soal Baru
         </button>
       </div>
