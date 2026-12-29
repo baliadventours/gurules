@@ -8,14 +8,14 @@
 
 @layer base {
   html {
-    background-color: #F4F9FF;
-    color: #17253B;
+    background-color: #FBF9F4;
+    color: #182233;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #F4F9FF;
-    color: #17253B;
+    background-color: #FBF9F4;
+    color: #182233;
     -webkit-font-smoothing: antialiased;
     min-height: 100dvh;
   }
@@ -26,39 +26,32 @@
   }
 }
 
-/* Soft Day-to-Day inspired morning sky canvas */
+/* Grounded sunlit-paper & morning-sky backdrop harmonized with the school illustration */
 .sky-daylight-canvas {
-  background-color: #F4F9FF;
-  background-image:
-    radial-gradient(ellipse 85% 42% at 50% -6%, rgba(147, 197, 253, 0.34), transparent 72%),
-    radial-gradient(ellipse 46% 32% at 92% 8%, rgba(253, 224, 71, 0.22), transparent 65%),
-    linear-gradient(180deg, #E7F3FF 0%, #F7FAFF 38%, #FFFDF7 100%);
+  background-color: #FBF9F4;
+  background-image: linear-gradient(180deg, #EDF6FC 0%, #FBF9F4 34%, #FBF9F4 100%);
 }
 
 .inline-underline-input {
   background: transparent;
   border: 0;
-  border-bottom: 3px dashed #93C5FD;
+  border-bottom: 2.5px solid #C8C1B4;
   border-radius: 0;
   color: #1D4ED8;
   outline: none;
-  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.inline-underline-input:focus {
-  border-bottom-style: solid;
+.inline-underline-input:focus,
+.inline-underline-input:hover {
   border-bottom-color: #2563EB;
 }
 
-.inline-underline-input::placeholder {
-  color: #93B4DC;
-}
-
 .playful-press {
-  transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 160ms ease,
-    background-color 160ms ease,
-    border-color 160ms ease;
+  transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
 
 .playful-press:active {
@@ -78,7 +71,7 @@
 @keyframes calm-fade-up {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -87,7 +80,7 @@
 }
 
 .animate-calm-enter {
-  animation: calm-fade-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: calm-fade-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

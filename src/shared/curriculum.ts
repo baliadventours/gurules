@@ -8,6 +8,40 @@ export interface CurriculumMatch {
   subjects: SubjectOption[];
 }
 
+export interface GradePickerGroup {
+  stage: EducationStage;
+  title: string;
+  subtitle: string;
+  options: string[];
+}
+
+export const GRADE_PICKER_GROUPS: GradePickerGroup[] = [
+  {
+    stage: 'SD',
+    title: 'SD / MI',
+    subtitle: 'Sekolah Dasar',
+    options: ['Kelas 1 SD', 'Kelas 2 SD', 'Kelas 3 SD', 'Kelas 4 SD', 'Kelas 5 SD', 'Kelas 6 SD'],
+  },
+  {
+    stage: 'SMP',
+    title: 'SMP / MTs',
+    subtitle: 'Sekolah Menengah Pertama',
+    options: ['Kelas 7 SMP', 'Kelas 8 SMP', 'Kelas 9 SMP'],
+  },
+  {
+    stage: 'SMA',
+    title: 'SMA / MA',
+    subtitle: 'Sekolah Menengah Atas',
+    options: ['Kelas 10 SMA', 'Kelas 11 SMA', 'Kelas 12 SMA'],
+  },
+  {
+    stage: 'SMK',
+    title: 'SMK',
+    subtitle: 'Sekolah Menengah Kejuruan',
+    options: ['Kelas 10 SMK', 'Kelas 11 SMK', 'Kelas 12 SMK'],
+  },
+];
+
 export const QUICK_GRADE_PRESETS = [
   'Kelas 5 SD',
   'Kelas 7 SMP',
@@ -16,7 +50,7 @@ export const QUICK_GRADE_PRESETS = [
   'Kelas 10 SMA',
   'Kelas 11 SMA',
   'Kelas 12 SMA',
-  'Kelas 11 SMK TKJ',
+  'Kelas 11 SMK',
 ] as const;
 
 const SUBJECT_POOL: Record<string, SubjectOption> = {
@@ -24,91 +58,67 @@ const SUBJECT_POOL: Record<string, SubjectOption> = {
     id: 'matematika',
     name: 'Matematika',
     shortLabel: 'Matematika',
-    sampleQuestion: 'Tentukan nilai x dari persamaan 3x - 7 = 2x + 5, lalu jelaskan setiap langkahnya.',
-  },
-  ipas: {
-    id: 'ipas',
-    name: 'IPAS (IPA & IPS)',
-    shortLabel: 'IPAS',
-    sampleQuestion: 'Jelaskan proses fotosintesis pada tumbuhan dan sebutkan bahan serta hasilnya.',
+    sampleQuestion: 'Tentukan nilai x dari persamaan 3x - 7 = 2x + 5',
   },
   ipa: {
     id: 'ipa',
     name: 'IPA',
     shortLabel: 'IPA',
-    sampleQuestion: 'Sebuah benda bermassa 4 kg didorong dengan gaya 12 N. Berapa percepatannya?',
+    sampleQuestion: 'Sebuah benda bermassa 4 kg didorong gaya 12 N. Berapa percepatannya?',
   },
   fisika: {
     id: 'fisika',
     name: 'Fisika',
     shortLabel: 'Fisika',
-    sampleQuestion: 'Sebuah balok bermassa 5 kg ditarik gaya mendatar 20 N pada lantai licin selama 4 detik dari keadaan diam. Hitung percepatan dan kecepatan akhirnya.',
+    sampleQuestion: 'Balok 5 kg ditarik gaya 20 N di lantai licin selama 4 detik dari diam. Hitung percepatannya.',
   },
   kimia: {
     id: 'kimia',
     name: 'Kimia',
     shortLabel: 'Kimia',
-    sampleQuestion: 'Berapa gram massa NaOH (Mr = 40) yang dibutuhkan untuk membuat 500 mL larutan NaOH 0,2 M?',
+    sampleQuestion: 'Berapa gram NaOH (Mr = 40) untuk membuat 500 mL larutan 0,2 M?',
   },
   biologi: {
     id: 'biologi',
     name: 'Biologi',
     shortLabel: 'Biologi',
-    sampleQuestion: 'Jelaskan perbedaan utama pembelahan sel mitosis dan meiosis beserta contoh tempat terjadinya.',
+    sampleQuestion: 'Jelaskan perbedaan utama mitosis dan meiosis.',
   },
   bindo: {
     id: 'bindo',
     name: 'Bahasa Indonesia',
     shortLabel: 'B. Indonesia',
-    sampleQuestion: 'Sebutkan perbedaan kalimat fakta dan kalimat opini beserta masing-masing 1 contoh tentang lingkungan sekolah.',
+    sampleQuestion: 'Apa perbedaan kalimat fakta dan opini? Berikan masing-masing 1 contoh.',
   },
   bing: {
     id: 'bing',
     name: 'Bahasa Inggris',
     shortLabel: 'B. Inggris',
-    sampleQuestion: 'Change this sentence into passive voice and explain the rule: "The students clean the classroom every morning."',
+    sampleQuestion: 'Change into passive voice: "The students clean the classroom every morning."',
   },
   ips: {
     id: 'ips',
     name: 'IPS',
     shortLabel: 'IPS',
-    sampleQuestion: 'Apa pengaruh letak geografis Indonesia terhadap iklim dan keragaman budaya?',
+    sampleQuestion: 'Apa pengaruh letak geografis Indonesia terhadap iklim?',
   },
   ekonomi: {
     id: 'ekonomi',
-    name: 'Ekonomi & Akuntansi',
+    name: 'Ekonomi',
     shortLabel: 'Ekonomi',
-    sampleQuestion: 'Jika harga barang naik dari Rp10.000 menjadi Rp12.000 dan jumlah yang diminta turun dari 100 menjadi 80 unit, hitung elastisitas permintaannya.',
-  },
-  sejarah: {
-    id: 'sejarah',
-    name: 'Sejarah',
-    shortLabel: 'Sejarah',
-    sampleQuestion: 'Jelaskan makna penting peristiwa Sumpah Pemuda 28 Oktober 1928 bagi persatuan Indonesia.',
-  },
-  geografi: {
-    id: 'geografi',
-    name: 'Geografi',
-    shortLabel: 'Geografi',
-    sampleQuestion: 'Apa perbedaan antara pelapukan fisika, kimia, dan biologis pada batuan? Berikan contohnya.',
-  },
-  informatika: {
-    id: 'informatika',
-    name: 'Informatika',
-    shortLabel: 'Informatika',
-    sampleQuestion: 'Jelaskan perbedaan algoritma perulangan for dan while disertai contoh sederhana.',
-  },
-  ppkn: {
-    id: 'ppkn',
-    name: 'Pendidikan Pancasila',
-    shortLabel: 'Pancasila',
-    sampleQuestion: 'Berikan 3 contoh penerapan nilai sila ke-2 Pancasila dalam kehidupan sehari-hari di sekolah.',
+    sampleQuestion: 'Harga naik dari Rp10.000 ke Rp12.000, permintaan turun dari 100 ke 80 unit. Hitung elastisitasnya.',
   },
   produktif_smk: {
     id: 'produktif_smk',
     name: 'Produktif SMK',
-    shortLabel: 'Produktif SMK',
-    sampleQuestion: 'Pada jaringan 192.168.10.0/26, tentukan subnet mask, jumlah host yang bisa dipakai, dan rentang IP validnya.',
+    shortLabel: 'Produktif',
+    sampleQuestion: 'Tentukan subnet mask dan jumlah host valid dari jaringan 192.168.10.0/26.',
+  },
+  lainnya: {
+    id: 'lainnya',
+    name: 'Mata Pelajaran Lain',
+    shortLabel: 'Lainnya',
+    sampleQuestion: 'Ketik atau foto soal PR apa saja di sini.',
   },
 };
 
@@ -128,7 +138,6 @@ export function resolveCurriculum(gradeRaw: string): CurriculumMatch {
   const cleaned = gradeRaw.trim();
   const lower = cleaned.toLowerCase();
 
-  // Extract first number 1..12
   const numMatch = lower.match(/\b(1[0-2]|[1-9])\b/);
   const gradeNum = numMatch ? Number(numMatch[1]) : 0;
 
@@ -161,44 +170,22 @@ export function resolveCurriculum(gradeRaw: string): CurriculumMatch {
   }
 
   const smkMajor = stage === 'SMK' ? detectSmkMajor(cleaned) : '';
-
-  const defaultNum =
-    gradeNum || (stage === 'SD' ? 5 : stage === 'SMP' ? 8 : 10);
+  const defaultNum = gradeNum || (stage === 'SD' ? 5 : stage === 'SMP' ? 8 : 10);
 
   const gradeLabel = smkMajor
     ? `Kelas ${defaultNum} ${stage} · ${smkMajor}`
     : `Kelas ${defaultNum} ${stage}`;
 
+  // Simplified, focused core subjects (5-6 clean choices per stage)
   let subjectIds: string[];
   if (stage === 'SD') {
-    subjectIds = ['matematika', 'ipas', 'bindo', 'bing', 'ppkn'];
+    subjectIds = ['matematika', 'ipa', 'bindo', 'bing', 'ips', 'lainnya'];
   } else if (stage === 'SMP') {
-    subjectIds = ['matematika', 'fisika', 'biologi', 'bindo', 'bing', 'ips', 'informatika', 'ppkn'];
+    subjectIds = ['matematika', 'ipa', 'bindo', 'bing', 'ips', 'lainnya'];
   } else if (stage === 'SMK') {
-    subjectIds = [
-      'matematika',
-      'produktif_smk',
-      'fisika',
-      'informatika',
-      'bindo',
-      'bing',
-      'ekonomi',
-      'ppkn',
-    ];
+    subjectIds = ['matematika', 'produktif_smk', 'bing', 'fisika', 'bindo', 'lainnya'];
   } else {
-    // SMA
-    subjectIds = [
-      'matematika',
-      'fisika',
-      'kimia',
-      'biologi',
-      'bindo',
-      'bing',
-      'ekonomi',
-      'sejarah',
-      'geografi',
-      'informatika',
-    ];
+    subjectIds = ['matematika', 'fisika', 'kimia', 'biologi', 'bing', 'ekonomi', 'lainnya'];
   }
 
   return {
