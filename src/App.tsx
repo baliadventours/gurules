@@ -1,1317 +1,1134 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  UserProfile,
-  EducationStage,
-  EDUCATION_CATALOG,
-  SMK_MAJORS,
-  SolvedHistoryItem,
-  MonetagConfig,
-  SUBJECT_LIST,
-  SubjectItem,
-  RUANG_MURID_SUMBER_BELAJAR,
-  RUANG_MURID_BANK_SOAL,
-} from './types';
-import { COIN_CONFIG, HomeworkTaskType } from './config/coinConfig';
-import { OfflineIndicator } from './hooks/usePWAInstall';
-import {
-  loadMonetagConfig,
-  useMonetagScriptInjector,
-  MonetagRewardedAdModal,
-} from './components/MonetagAdSystem';
-import { ScannerCropTool } from './components/ScannerCropTool';
-import { OutOfCoinsModal, TopUpGateway } from './components/TopUpGateway';
-import { SolutionViewer } from './components/SolutionViewer';
-import { NativeOnboardingAuth } from './components/NativeOnboardingAuth';
-import { SuperadminAgentPool } from './components/SuperadminAgentPool';
-import { CoinTransferModal } from './components/CoinTransferModal';
-import { syncUserToFirestore } from './firebase';
-import {
-  Camera,
-  User as UserIcon,
-  LogOut,
-  Play,
-  BookOpen,
-  Sparkles,
-  Send,
-  Copy,
-  Check,
-  Home,
-  History,
-  Calculator,
+  ArrowLeft,
   Atom,
+  BookOpen,
+  Calculator,
+  Camera,
+  Code2,
+  Coins,
   FlaskConical,
-  Dna,
+  Globe2,
+  ImagePlus,
+  Landmark,
   Languages,
+  Leaf,
+  Scale,
+  Sun,
   TrendingUp,
-  Cpu,
-  ShieldCheck,
-  Trash2,
-  AlertTriangle,
-  Crown,
-  ChevronDown,
-  FileEdit,
-  Plus,
+  Wrench,
+  X,
 } from 'lucide-react';
+import playfulSkyHero from './assets/images/playful_sky_hero_1798553308253.jpg';
+import playfulSolvingClouds from './assets/images/playful_solving_clouds_1798553308884.jpg';
+import { BottomDock, type DockTab } from './components/BottomDock.tsx';
+import { CameraCaptureModal, readAndCompressFile } from './components/CameraCaptureModal.tsx';
+import { CoinShopView } from './components/CoinShopView.tsx';
+import { HistoryView } from './components/HistoryView.tsx';
+import { ProfileModal } from './components/ProfileModal.tsx';
+import { SolutionCard } from './components/SolutionCard.tsx';
+import { SOLVE_COST_COINS, WELCOME_BONUS_COINS } from './shared/coins.ts';
+import { QUICK_GRADE_PRESETS, resolveCurriculum } from './shared/curriculum.ts';
+import type {
+  CoinTransaction,
+  HomeworkInputMode,
+  HomeworkSession,
+  PaymentMethodId,
+  StudentProfile,
+  SubjectOption,
+} from './shared/types.ts';
 
-const USER_STORAGE_KEY = 'prpintar_active_user_v1';
-const HISTORY_STORAGE_KEY = 'prpintar_solved_history_v1';
+type ActiveView = 'work' | 'history' | 'coins';
+type WorkStep = 'subject' | 'input' | 'processing' | 'result';
 
-type BottomNavTab = 'beranda' | 'riwayat' | 'belajar' | 'profil';
-type BelajarSubView = 'solver' | 'wallet';
-type RiwayatSubTab = 'history' | 'bank_soal';
+interface SubjectStyle {
+  icon: React.ReactNode;
+  tint: string;
+}
 
-const SUBJECT_VISUAL_THEMES: Record<
-  string,
-  {
-    cardBg: string;
-    iconColor: string;
-    icon: React.ComponentType<{ className?: string }>;
+function getSubjectVisual(subjectId: string): SubjectStyle {
+  const cls = 'h-5 w-5 shrink-0';
+  switch (subjectId) {
+    case 'matematika':
+      return { icon: <Calculator className={`${cls} text-[#1D4ED8]`} />, tint: 'bg-[#E8F2FF]' };
+    case 'fisika':
+      return { icon: <Atom className={`${cls} text-[#0369A1]`} />, tint: 'bg-[#E0F2FE]' };
+    case 'kimia':
+      return { icon: <FlaskConical className={`${cls} text-[#7C3AED]`} />, tint: 'bg-[#F3E8FF]' };
+    case 'biologi':
+    case 'ipa':
+    case 'ipas':
+      return { icon: <Leaf className={`${cls} text-[#15803D]`} />, tint: 'bg-[#DCFCE7]' };
+    case 'bindo':
+      return { icon: <BookOpen className={`${cls} text-[#B45309]`} />, tint: 'bg-[#FEF3C7]' };
+    case 'bing':
+      return { icon: <Languages className={`${cls} text-[#BE185D]`} />, tint: 'bg-[#FCE7F3]' };
+    case 'ips':
+    case 'geografi':
+      return { icon: <Globe2 className={`${cls} text-[#0F766E]`} />, tint: 'bg-[#CCFBF1]' };
+    case 'sejarah':
+      return { icon: <Landmark className={`${cls} text-[#9A3412]`} />, tint: 'bg-[#FFEDD5]' };
+    case 'ekonomi':
+      return { icon: <TrendingUp className={`${cls} text-[#047857]`} />, tint: 'bg-[#D1FAE5]' };
+    case 'informatika':
+      return { icon: <Code2 className={`${cls} text-[#4338CA]`} />, tint: 'bg-[#E0E7FF]' };
+    case 'ppkn':
+      return { icon: <Scale className={`${cls} text-[#B91C1C]`} />, tint: 'bg-[#FEE2E2]' };
+    case 'produktif_smk':
+      return { icon: <Wrench className={`${cls} text-[#334155]`} />, tint: 'bg-[#E2E8F0]' };
+    default:
+      return { icon: <BookOpen className={`${cls} text-[#1D4ED8]`} />, tint: 'bg-[#E8F2FF]' };
   }
-> = {
-  matematika: { cardBg: 'bg-[#FCEEE2]', iconColor: 'text-orange-600', icon: Calculator },
-  fisika: { cardBg: 'bg-[#DFEFF2]', iconColor: 'text-cyan-700', icon: Atom },
-  kimia: { cardBg: 'bg-[#E9F5E8]', iconColor: 'text-emerald-700', icon: FlaskConical },
-  biologi: { cardBg: 'bg-[#DCE5B7]/65', iconColor: 'text-lime-800', icon: Dna },
-  bindo: { cardBg: 'bg-[#FCEEE2]', iconColor: 'text-rose-600', icon: BookOpen },
-  bing: { cardBg: 'bg-[#EFEBF9]', iconColor: 'text-purple-700', icon: Languages },
-  ekonomi: { cardBg: 'bg-[#DFEFF2]', iconColor: 'text-teal-700', icon: TrendingUp },
-  smk_produktif: { cardBg: 'bg-[#E9F5E8]', iconColor: 'text-emerald-800', icon: Cpu },
-};
+}
 
-export default function App() {
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    try {
-      const saved = localStorage.getItem(USER_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as UserProfile) : null;
-    } catch {
-      return null;
-    }
+class ApiError extends Error {
+  status: number;
+  code?: string;
+  coins?: number;
+  constructor(message: string, status: number, code?: string, coins?: number) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.coins = coins;
+  }
+}
+
+async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const message =
+      typeof payload?.error === 'string'
+        ? payload.error
+        : 'Waduh, koneksinya lagi agak ngadat. Coba sebentar lagi ya!';
+    throw new ApiError(
+      message,
+      res.status,
+      typeof payload?.code === 'string' ? payload.code : undefined,
+      typeof payload?.coins === 'number' ? payload.coins : undefined
+    );
+  }
+  return payload as T;
+}
 
-  const [showEntrySplash, setShowEntrySplash] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<BottomNavTab>('beranda');
-  const [belajarSubView, setBelajarSubView] = useState<BelajarSubView>('solver');
-  const [riwayatSubTab, setRiwayatSubTab] = useState<RiwayatSubTab>('history');
-  const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
+const IllustrationFrame: React.FC<{
+  src: string;
+  alt: string;
+  fallbackLabel: string;
+  className?: string;
+}> = ({ src, alt, fallbackLabel, className = '' }) => {
+  const [broken, setBroken] = useState(false);
 
-  const [selectedSubject, setSelectedSubject] = useState<SubjectItem>(SUBJECT_LIST[0]);
-  const [scannerInitialMode, setScannerInitialMode] = useState<
-    'camera_scan' | 'text_input' | 'homework_aid'
-  >('text_input');
-  const [scannerInitialTaskType, setScannerInitialTaskType] =
-    useState<HomeworkTaskType>('text_simple');
-
-  const [history, setHistory] = useState<SolvedHistoryItem[]>(() => {
-    try {
-      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SolvedHistoryItem[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [activeSolution, setActiveSolution] = useState<SolvedHistoryItem | null>(null);
-  const [openedFromHistory, setOpenedFromHistory] = useState<boolean>(false);
-  const [isSolving, setIsSolving] = useState(false);
-  const [solveError, setSolveError] = useState<string | null>(null);
-  const [refundBannerMsg, setRefundBannerMsg] = useState<string | null>(null);
-
-  const [showTransferModal, setShowTransferModal] = useState(false);
-  const [showOutOfCoinsModal, setShowOutOfCoinsModal] = useState(false);
-  const [showRewardedAdModal, setShowRewardedAdModal] = useState(false);
-  const [monetagConfig] = useState<MonetagConfig>(() => loadMonetagConfig());
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState(false);
-
-  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
-  const [dailyLimitInput, setDailyLimitInput] = useState<number>(
-    user?.dailyCoinLimit || COIN_CONFIG.DEFAULT_DAILY_COIN_LIMIT
-  );
-
-  useMonetagScriptInjector(monetagConfig, Boolean(user?.isVip));
-
-  const updateAndPersistUser = (updated: UserProfile | null) => {
-    setUser(updated);
-    if (updated?.dailyCoinLimit) {
-      setDailyLimitInput(updated.dailyCoinLimit);
-    }
-    try {
-      if (updated) {
-        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
-      } else {
-        localStorage.removeItem(USER_STORAGE_KEY);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const updateAndPersistHistory = (items: SolvedHistoryItem[]) => {
-    setHistory(items);
-    try {
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items));
-    } catch {
-      // ignore
-    }
-  };
-
-  useEffect(() => {
-    const idOrPhone = user?.bantuprId || user?.id || user?.phone;
-    if (idOrPhone) {
-      fetch(`/api/user/${encodeURIComponent(idOrPhone)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.user) {
-            updateAndPersistUser(data.user);
-          }
-        })
-        .catch(() => {});
-
-      fetch(`/api/history/${encodeURIComponent(idOrPhone)}`, {
-        headers: { 'x-user-id': idOrPhone },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.history && Array.isArray(data.history) && data.history.length > 0) {
-            updateAndPersistHistory(data.history);
-          }
-        })
-        .catch(() => {});
-    }
-  }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
-
-  const handleCopyUserId = () => {
-    if (!user?.bantuprId) return;
-    navigator.clipboard.writeText(user.bantuprId);
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 2000);
-  };
-
-  const handleUpdateEducationOrLimit = async (updates: {
-    stage?: EducationStage;
-    grade?: string;
-    smkMajor?: string;
-    dailyCoinLimit?: number;
-  }) => {
-    if (!user) return;
-    const nextStage = updates.stage || (user.educationStage as EducationStage) || 'SMP';
-    const nextGrade =
-      updates.grade ||
-      (updates.stage ? EDUCATION_CATALOG[updates.stage].grades[0] : user.educationGrade);
-    const nextMajor = updates.smkMajor !== undefined ? updates.smkMajor : user.smkMajor;
-    const nextLimit = updates.dailyCoinLimit ?? user.dailyCoinLimit;
-
-    try {
-      const res = await fetch('/api/user/education', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: user.bantuprId || user.id || user.phone,
-          educationStage: nextStage,
-          educationGrade: nextGrade,
-          smkMajor: nextMajor,
-          dailyCoinLimit: nextLimit,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.user) {
-        updateAndPersistUser(data.user);
-        showToast('Pengaturan profil berhasil disimpan!');
-        return;
-      }
-    } catch {
-      // fallback
-    }
-    updateAndPersistUser({
-      ...user,
-      educationStage: nextStage,
-      educationGrade: nextGrade,
-      smkMajor: nextMajor,
-      dailyCoinLimit: nextLimit,
-    });
-    showToast('Pengaturan profil diperbarui!');
-  };
-
-  const handleClaimRewardedAdCoins = async () => {
-    if (!user) return;
-    try {
-      const res = await fetch('/api/wallet/reward-ad', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: user.bantuprId || user.id || user.phone,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.user) {
-        updateAndPersistUser(data.user);
-        showToast(data.message || `+${COIN_CONFIG.REWARD_AD_BONUS_COINS} Koin Bonus masuk!`);
-      }
-    } catch {
-      const added = COIN_CONFIG.REWARD_AD_BONUS_COINS;
-      updateAndPersistUser({
-        ...user,
-        bonusCoins: (user.bonusCoins || 0) + added,
-        coins: user.coins + added,
-      });
-      showToast(`+${added} Koin Bonus ditambahkan!`);
-    }
-  };
-
-  const handleSolveQuestion = async (payload: {
-    taskType: HomeworkTaskType;
-    croppedDataUrl?: string;
-    mimeType?: string;
-    textQuestion?: string;
-    subject: string;
-    additionalContext: string;
-    forceDemoMode?: boolean;
-    simulateProviderFailure?: boolean;
-  }) => {
-    if (!user) return;
-
-    setIsSolving(true);
-    setSolveError(null);
-    setRefundBannerMsg(null);
-    setOpenedFromHistory(false);
-
-    const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-    try {
-      const res = await fetch('/api/tutor/solve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: user.bantuprId || user.id || user.phone,
-          requestId,
-          taskType: payload.taskType,
-          imageBase64: payload.croppedDataUrl,
-          mimeType: payload.mimeType,
-          textQuestion: payload.textQuestion,
-          subject: payload.subject,
-          educationGrade: user.educationGrade || 'SMP Kelas 8',
-          additionalContext: payload.additionalContext,
-          forceDemoMode: payload.forceDemoMode,
-          simulateProviderFailure: payload.simulateProviderFailure,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (res.status === 402 || data.code === 'OUT_OF_COINS') {
-        setShowOutOfCoinsModal(true);
-        return;
-      }
-
-      if (res.status === 503 || data.code === 'PROVIDER_FAILED_REFUNDED') {
-        if (data.user) {
-          updateAndPersistUser(data.user);
-        }
-        setSolveError(data.error || 'Layanan AI gagal merespons.');
-        setRefundBannerMsg(
-          `Refund Otomatis: +${data.coinsRefunded || 0} Koin dikembalikan ke dompetmu (Saldo 🪙 ${
-            data.remainingCoins ?? user.coins
-          }).`
-        );
-        return;
-      }
-
-      if (!res.ok) {
-        setSolveError(data.error || 'Gagal memproses soal.');
-        return;
-      }
-
-      if (data.user) {
-        updateAndPersistUser(data.user);
-        syncUserToFirestore({
-          bantuprId: data.user.bantuprId,
-          displayName: data.user.name,
-          educationStage: data.user.educationStage,
-          educationGrade: data.user.educationGrade,
-          coins: data.user.coins,
-          isVip: data.user.isVip,
-        }).catch(() => {});
-      }
-
-      const newHistoryItem: SolvedHistoryItem = data.historyItem || {
-        id: `soal-${Date.now()}`,
-        requestId,
-        createdAt: new Date().toISOString(),
-        educationGrade: data.educationGrade || user.educationGrade || 'SMP Kelas 8',
-        taskType: payload.taskType,
-        croppedImageDataUrl: payload.croppedDataUrl,
-        result: data.result,
-        coinsDeducted: data.coinsDeducted,
-        remainingCoins: data.remainingCoins ?? data.user?.coins ?? user.coins,
-        agentUsedName: data.agentUsed?.name,
-        isDemoMode: Boolean(data.result?.isDemoMode),
-        followUps: [],
-      };
-
-      const updatedHistory = [
-        newHistoryItem,
-        ...history.filter((h) => h.id !== newHistoryItem.id),
-      ];
-      updateAndPersistHistory(updatedHistory);
-      setActiveSolution(newHistoryItem);
-    } catch {
-      setSolveError('Gagal terhubung ke server. Koin kamu tetap aman.');
-    } finally {
-      setIsSolving(false);
-    }
-  };
-
-  const handleOpenSavedHistoryItem = (item: SolvedHistoryItem) => {
-    setActiveSolution(item);
-    setOpenedFromHistory(true);
-    setSolveError(null);
-    setRefundBannerMsg(null);
-    setBelajarSubView('solver');
-    setActiveTab('belajar');
-  };
-
-  const handleAskFollowUp = async (historyId: string, question: string) => {
-    const target =
-      activeSolution?.id === historyId
-        ? activeSolution
-        : history.find((h) => h.id === historyId);
-    if (!target) return;
-
-    const res = await fetch('/api/tutor/followup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        educationGrade: target.educationGrade,
-        detectedQuestion: target.result.detectedQuestion,
-        shortAnswer: target.result.shortAnswer,
-        question,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.reply) {
-      const updatedItem: SolvedHistoryItem = {
-        ...target,
-        followUps: [...(target.followUps || []), { question, answer: data.reply }],
-      };
-      setActiveSolution(updatedItem);
-      updateAndPersistHistory(
-        history.map((h) => (h.id === historyId ? updatedItem : h))
-      );
-    }
-  };
-
-  const handleReportAnswer = async (requestId: string, reason: string, notes: string) => {
-    await fetch('/api/tutor/report', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user?.bantuprId,
-        requestId,
-        subject: activeSolution?.result.subject,
-        reason,
-        notes,
-      }),
-    }).catch(() => {});
-    showToast('Terima kasih! Masukan telah dikirim.');
-  };
-
-  const handleDeleteAccountPermanently = async () => {
-    if (!user) return;
-    const idOrPhone = user.bantuprId || user.id || user.phone;
-    try {
-      await fetch(`/api/user/${encodeURIComponent(idOrPhone)}`, {
-        method: 'DELETE',
-        headers: { 'x-user-id': idOrPhone },
-      });
-    } catch {
-      // ignore
-    }
-    updateAndPersistUser(null);
-    updateAndPersistHistory([]);
-    setActiveSolution(null);
-    setConfirmDeleteAccount(false);
-    setShowEntrySplash(true);
-  };
-
-  const handleLogout = () => {
-    updateAndPersistUser(null);
-    setActiveSolution(null);
-    setActiveTab('beranda');
-    setShowEntrySplash(true);
-  };
-
-  if (showEntrySplash || !user) {
+  if (broken) {
     return (
-      <>
-        <OfflineIndicator />
-        <NativeOnboardingAuth
-          existingUser={user}
-          initialShowSplash={true}
-          onContinueExistingUser={() => setShowEntrySplash(false)}
-          onSwitchAccount={() => updateAndPersistUser(null)}
-          onAuthenticated={(loggedInUser, isNew) => {
-            updateAndPersistUser(loggedInUser);
-            setShowEntrySplash(false);
-            if (isNew) {
-              showToast(
-                `Selamat datang, ${loggedInUser.name}! +${COIN_CONFIG.INITIAL_BONUS_COINS} Koin Bonus aktif.`
-              );
-            }
-          }}
-        />
-      </>
+      <div
+        className={`flex aspect-[4/3] w-full flex-col items-center justify-center rounded-[28px] bg-[#EAF3FF] px-6 text-center text-[#1D4ED8] ${className}`}
+      >
+        <Sun className="h-10 w-10 text-[#F59E0B]" aria-hidden="true" />
+        <p className="mt-3 font-display text-lg font-bold">{fallbackLabel}</p>
+      </div>
     );
   }
 
-  const bonusBalance = user.bonusCoins ?? user.coins;
-  const paidBalance = user.paidCoins ?? 0;
+  return (
+    <div
+      className={`overflow-hidden rounded-[28px] bg-[#EAF3FF] shadow-[0_12px_32px_-12px_rgba(37,99,235,0.18)] ring-1 ring-[#D9E8F7] ${className}`}
+    >
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        className="aspect-[4/3] h-full w-full object-cover"
+        onError={() => setBroken(true)}
+      />
+    </div>
+  );
+};
+
+export function App() {
+  const [booting, setBooting] = useState(true);
+  const [student, setStudent] = useState<StudentProfile | null>(null);
+
+  // Onboarding form
+  const [regName, setRegName] = useState('');
+  const [regGrade, setRegGrade] = useState('');
+  const [regSubmitting, setRegSubmitting] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
+
+  // Navigation & workflow state
+  const [activeView, setActiveView] = useState<ActiveView>('work');
+  const [workStep, setWorkStep] = useState<WorkStep>('subject');
+  const [selectedSubject, setSelectedSubject] = useState<SubjectOption | null>(null);
+
+  // Input step state
+  const [inputMode, setInputMode] = useState<HomeworkInputMode>('text');
+  const [questionText, setQuestionText] = useState('');
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Active solve & result state
+  const [currentSession, setCurrentSession] = useState<HomeworkSession | null>(null);
+  const [solveError, setSolveError] = useState<string | null>(null);
+  const [needsCoins, setNeedsCoins] = useState(false);
+  const [openedFromHistory, setOpenedFromHistory] = useState(false);
+
+  // History state
+  const [historySessions, setHistorySessions] = useState<HomeworkSession[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  // Coin wallet state
+  const [coinTx, setCoinTx] = useState<CoinTransaction[]>([]);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<'sandbox-preview' | 'gateway'>('sandbox-preview');
+
+  // Profile modal
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const data = await apiRequest<{ items: HomeworkSession[] }>('/api/homework/history');
+      setHistorySessions(Array.isArray(data.items) ? data.items : []);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : 'Gagal memuat riwayat PR kamu.'
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const loadWallet = useCallback(async () => {
+    setWalletLoading(true);
+    try {
+      const data = await apiRequest<{
+        coins: number;
+        transactions: CoinTransaction[];
+        paymentMode: 'sandbox-preview' | 'gateway';
+      }>('/api/coins/wallet');
+      setCoinTx(Array.isArray(data.transactions) ? data.transactions : []);
+      if (data.paymentMode) setPaymentMode(data.paymentMode);
+      if (typeof data.coins === 'number') {
+        setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
+      }
+    } catch {
+      // Wallet refresh failed softly
+    } finally {
+      setWalletLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function restoreSession() {
+      try {
+        const data = await apiRequest<{ student: StudentProfile | null }>('/api/student/me');
+        if (active && data.student) {
+          setStudent(data.student);
+        }
+      } catch {
+        // Show conversational onboarding
+      } finally {
+        if (active) setBooting(false);
+      }
+    }
+    restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const gradePreview = regGrade.trim() ? resolveCurriculum(regGrade) : null;
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError(null);
+    if (regName.trim().length < 2) {
+      setRegError('Kenalan dulu yuk — isi namamu minimal 2 huruf!');
+      return;
+    }
+    if (!regGrade.trim()) {
+      setRegError('Kasih tahu kamu kelas berapa biar mapelnya pas!');
+      return;
+    }
+    setRegSubmitting(true);
+    try {
+      const data = await apiRequest<{ student: StudentProfile }>('/api/student/register', {
+        method: 'POST',
+        body: JSON.stringify({ name: regName.trim(), grade: regGrade.trim() }),
+      });
+      setStudent(data.student);
+      setActiveView('work');
+      setWorkStep('subject');
+      setSelectedSubject(null);
+      setQuestionText('');
+      setImageDataUrl(null);
+      setCurrentSession(null);
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : 'Gagal menyimpan profil kamu.');
+    } finally {
+      setRegSubmitting(false);
+    }
+  };
+
+  const handleSaveProfile = async (name: string, grade: string) => {
+    const data = await apiRequest<{ student: StudentProfile }>('/api/student/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ name, grade }),
+    });
+    setStudent(data.student);
+    if (
+      selectedSubject &&
+      !data.student.subjects.some((s) => s.id === selectedSubject.id)
+    ) {
+      setSelectedSubject(null);
+      if (workStep === 'input') setWorkStep('subject');
+    }
+  };
+
+  const handleLogout = async () => {
+    await apiRequest('/api/student/logout', { method: 'POST' }).catch(() => {});
+    setStudent(null);
+    setRegName('');
+    setRegGrade('');
+    setActiveView('work');
+    setWorkStep('subject');
+    setSelectedSubject(null);
+    setQuestionText('');
+    setImageDataUrl(null);
+    setCurrentSession(null);
+    setHistorySessions([]);
+    setCoinTx([]);
+    setOpenedFromHistory(false);
+  };
+
+  const handlePickSubject = (subject: SubjectOption) => {
+    setSelectedSubject(subject);
+    setInputError(null);
+    setSolveError(null);
+    setNeedsCoins(false);
+    setOpenedFromHistory(false);
+    setWorkStep('input');
+  };
+
+  const handleFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setInputError(null);
+    try {
+      const compressed = await readAndCompressFile(file);
+      setImageDataUrl(compressed);
+      setInputMode('upload');
+    } catch (err) {
+      setInputError(err instanceof Error ? err.message : 'Gagal membaca file foto.');
+    }
+  };
+
+  const handleSolveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!student || !selectedSubject) return;
+    setInputError(null);
+    setSolveError(null);
+    setNeedsCoins(false);
+
+    const trimmedText = questionText.trim();
+    if (!trimmedText && !imageDataUrl) {
+      setInputError('Foto soalnya, upload gambar, atau ketik dulu di sini ya!');
+      return;
+    }
+
+    if (student.coins < SOLVE_COST_COINS) {
+      setNeedsCoins(true);
+      setSolveError(
+        `Koin kamu tinggal ${student.coins} nih (butuh ${SOLVE_COST_COINS} Koin). Isi koin dulu bentar yuk!`
+      );
+      return;
+    }
+
+    const effectiveMode: HomeworkInputMode = imageDataUrl
+      ? inputMode === 'camera'
+        ? 'camera'
+        : 'upload'
+      : 'text';
+
+    setWorkStep('processing');
+    setOpenedFromHistory(false);
+
+    try {
+      const data = await apiRequest<{ session: HomeworkSession; coins?: number }>(
+        '/api/homework/solve',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            subject: selectedSubject.name,
+            inputMode: effectiveMode,
+            questionText: trimmedText,
+            imageDataUrl: imageDataUrl ?? undefined,
+          }),
+        }
+      );
+      setCurrentSession(data.session);
+      if (typeof data.coins === 'number') {
+        setStudent((prev) => (prev ? { ...prev, coins: data.coins! } : prev));
+      }
+      setHistorySessions((prev) => [
+        data.session,
+        ...prev.filter((item) => item.id !== data.session.id),
+      ]);
+      setWorkStep('result');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (typeof err.coins === 'number') {
+          setStudent((prev) => (prev ? { ...prev, coins: err.coins! } : prev));
+        }
+        if (err.code === 'INSUFFICIENT_COINS' || err.status === 402) {
+          setNeedsCoins(true);
+        }
+      }
+      setSolveError(
+        err instanceof Error
+          ? err.message
+          : 'Waduh, gagal ngerjain soal. Tenang, koinmu aman kok — coba kirim ulang ya!'
+      );
+      setWorkStep('input');
+    }
+  };
+
+  const handleFollowUp = async (sessionId: string, question: string) => {
+    const data = await apiRequest<{ followUps: HomeworkSession['followUps'] }>(
+      `/api/homework/${encodeURIComponent(sessionId)}/followup`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ question }),
+      }
+    );
+    const updatedFollowUps = Array.isArray(data.followUps) ? data.followUps : [];
+    const now = new Date().toISOString();
+    setCurrentSession((prev) =>
+      prev && prev.id === sessionId
+        ? { ...prev, followUps: updatedFollowUps, updatedAt: now }
+        : prev
+    );
+    setHistorySessions((prev) =>
+      prev.map((item) =>
+        item.id === sessionId
+          ? { ...item, followUps: updatedFollowUps, updatedAt: now }
+          : item
+      )
+    );
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    await apiRequest(`/api/homework/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    });
+    setHistorySessions((prev) => prev.filter((item) => item.id !== sessionId));
+    if (currentSession?.id === sessionId) {
+      setCurrentSession(null);
+      setWorkStep('subject');
+    }
+  };
+
+  const handleBuyPackage = async (packageId: string, method: PaymentMethodId) => {
+    const data = await apiRequest<{
+      coins: number;
+      transaction: CoinTransaction;
+    }>('/api/coins/topup', {
+      method: 'POST',
+      body: JSON.stringify({ packageId, paymentMethod: method }),
+    });
+    setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
+    if (data.transaction) {
+      setCoinTx((prev) => [data.transaction, ...prev]);
+    }
+    setNeedsCoins(false);
+    setSolveError(null);
+  };
+
+  const openHistoryTab = () => {
+    setActiveView('history');
+    loadHistory();
+  };
+
+  const openCoinsTab = () => {
+    setActiveView('coins');
+    loadWallet();
+  };
+
+  const startFreshHomework = () => {
+    setActiveView('work');
+    setWorkStep('subject');
+    setSelectedSubject(null);
+    setQuestionText('');
+    setImageDataUrl(null);
+    setInputError(null);
+    setSolveError(null);
+    setNeedsCoins(false);
+    setOpenedFromHistory(false);
+  };
+
+  const triggerQuickCamera = () => {
+    if (!student) return;
+    setActiveView('work');
+    setInputError(null);
+    setSolveError(null);
+    setOpenedFromHistory(false);
+    if (!selectedSubject && student.subjects.length > 0) {
+      setSelectedSubject(student.subjects[0]);
+    }
+    setWorkStep('input');
+    setInputMode('camera');
+    setCameraOpen(true);
+  };
+
+  const dockActiveTab: DockTab = profileOpen
+    ? 'profile'
+    : activeView === 'history'
+      ? 'history'
+      : activeView === 'coins'
+        ? 'coins'
+        : 'work';
 
   return (
-    <div className="min-h-screen bg-[#F4F7F5] pb-24 lg:pb-12">
-      <OfflineIndicator />
+    <div className="sky-daylight-canvas flex min-h-[100dvh] flex-col text-[#17253B]">
+      {/* Compact 3-zone top bar (non-sticky on mobile so total sticky height stays < 8% via BottomDock) */}
+      <header className="relative z-30 border-b border-[#DCE9F7]/80 bg-[#F4F9FF]/85 backdrop-blur-md md:sticky md:top-0">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-8 px-4 sm:px-6">
+          {/* Zone 1: Single-line playful wordmark */}
+          <button
+            type="button"
+            onClick={() => {
+              if (student) startFreshHomework();
+            }}
+            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-sm">
+              <Sun className="h-4 w-4 text-[#FDE047]" aria-hidden="true" />
+            </span>
+            <span className="font-display text-lg font-bold tracking-tight text-[#17253B]">
+              PR Pintar
+            </span>
+          </button>
 
-      {toastMessage && (
-        <div className="fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-sm rounded-full study-green-btn px-5 py-3 text-xs font-extrabold flex items-center gap-2 shadow-lg">
-          <Sparkles className="w-4 h-4 shrink-0" />
-          <span>{toastMessage}</span>
+          {/* Zone 2: Clean desktop text navigation links */}
+          {student ? (
+            <nav
+              aria-label="Navigasi desktop"
+              className="hidden items-center gap-6 text-sm font-bold text-[#526581] md:flex"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveView('work')}
+                className={`transition-colors whitespace-nowrap shrink-0 ${
+                  activeView === 'work'
+                    ? 'text-[#1D4ED8] underline decoration-2 underline-offset-8'
+                    : 'hover:text-[#17253B]'
+                }`}
+              >
+                Belajar
+              </button>
+              <button
+                type="button"
+                onClick={openHistoryTab}
+                className={`transition-colors whitespace-nowrap shrink-0 ${
+                  activeView === 'history'
+                    ? 'text-[#1D4ED8] underline decoration-2 underline-offset-8'
+                    : 'hover:text-[#17253B]'
+                }`}
+              >
+                Riwayat
+              </button>
+              <button
+                type="button"
+                onClick={openCoinsTab}
+                className={`transition-colors whitespace-nowrap shrink-0 ${
+                  activeView === 'coins'
+                    ? 'text-[#B45309] underline decoration-2 underline-offset-8'
+                    : 'hover:text-[#17253B]'
+                }`}
+              >
+                Beli Koin
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                className="transition-colors hover:text-[#17253B] whitespace-nowrap shrink-0"
+              >
+                Profil
+              </button>
+            </nav>
+          ) : (
+            <div className="hidden md:block" />
+          )}
+
+          {/* Zone 3: Single primary contextual button */}
+          {student ? (
+            <button
+              type="button"
+              onClick={openCoinsTab}
+              className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-2xl bg-[#FEF3C7] px-3.5 py-1.5 text-sm font-bold text-[#92400E] ring-1 ring-[#FDE68A] hover:bg-[#FDE68A] whitespace-nowrap shrink-0"
+              title="Lihat & isi koin kamu"
+            >
+              <Coins className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
+              <span className="tabular-nums">{student.coins} Koin</span>
+            </button>
+          ) : (
+            <span className="text-xs font-bold text-[#526581] whitespace-nowrap shrink-0">
+              +{WELCOME_BONUS_COINS} Koin Gratis
+            </span>
+          )}
         </div>
-      )}
-
-      {/* Clean 3-Zone Top Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-4 sm:px-6 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/70">
-        <a
-          href="#beranda"
-          onClick={(e) => {
-            e.preventDefault();
-            setActiveTab('beranda');
-            setActiveSolution(null);
-          }}
-          className="text-lg font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 font-display"
-        >
-          PR Pintar
-        </a>
-
-        <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('beranda');
-              setActiveSolution(null);
-            }}
-            className={`hover:text-slate-950 transition-colors cursor-pointer ${
-              activeTab === 'beranda' ? 'text-emerald-700 font-bold underline underline-offset-8' : ''
-            }`}
-          >
-            Beranda
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setBelajarSubView('solver');
-              setActiveTab('belajar');
-            }}
-            className={`hover:text-slate-950 transition-colors cursor-pointer ${
-              activeTab === 'belajar' ? 'text-emerald-700 font-bold underline underline-offset-8' : ''
-            }`}
-          >
-            Belajar
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('riwayat')}
-            className={`hover:text-slate-950 transition-colors cursor-pointer ${
-              activeTab === 'riwayat' ? 'text-emerald-700 font-bold underline underline-offset-8' : ''
-            }`}
-          >
-            Riwayat &amp; Latihan
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('profil')}
-            className={`hover:text-slate-950 transition-colors cursor-pointer ${
-              activeTab === 'profil' ? 'text-emerald-700 font-bold underline underline-offset-8' : ''
-            }`}
-          >
-            Profil
-          </button>
-        </nav>
-
-        <button
-          type="button"
-          onClick={() => {
-            setBelajarSubView('wallet');
-            setActiveTab('belajar');
-          }}
-          className="min-h-[36px] px-4 py-1.5 rounded-full study-green-btn font-mono font-extrabold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>{user.coins} Koin</span>
-        </button>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
-        {/* ===================================================================
-            TAB 1: BERANDA (Calm, Simple, Zero Distraction)
-           =================================================================== */}
-        {activeTab === 'beranda' && (
-          <div className="space-y-5">
-            {/* 1. Simple Greeting & Stage Switcher */}
-            <div className="flex items-center justify-between gap-3">
+      {/* Main canvas */}
+      <main
+        className={`mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-8 sm:px-6 sm:py-12 ${
+          student ? 'pb-28' : 'pb-12'
+        }`}
+      >
+        {booting ? (
+          <div className="mx-auto max-w-md text-center">
+            <p className="font-display text-base font-semibold text-[#526581]">
+              Bentar ya, lagi nyiapin meja belajarmu...
+            </p>
+          </div>
+        ) : !student ? (
+          /* Onboarding conversational greeting */
+          <section className="animate-calm-enter space-y-10">
+            <div className="grid items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
+              <div className="flex flex-col justify-center lg:col-span-7">
+                <p className="text-sm font-bold text-[#2563EB]">
+                  Teman belajar santai · Sesuai Kurikulum Merdeka
+                </p>
+
+                <form onSubmit={handleRegister} className="mt-3 space-y-7">
+                  <h1 className="font-display text-3xl font-bold leading-[1.35] tracking-tight text-[#17253B] sm:text-4xl lg:text-[2.7rem]">
+                    Hai! Siapa nama kamu?{' '}
+                    <label htmlFor="onboarding-name" className="sr-only">
+                      Nama kamu
+                    </label>
+                    <input
+                      id="onboarding-name"
+                      type="text"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      maxLength={60}
+                      autoComplete="given-name"
+                      placeholder="Didi"
+                      className="inline-underline-input mx-1 inline-block w-40 max-w-full align-baseline font-display text-3xl font-bold sm:w-52 sm:text-4xl"
+                    />
+                    <br className="hidden sm:block" /> kamu kelas berapa?{' '}
+                    <label htmlFor="onboarding-grade" className="sr-only">
+                      Kelas kamu
+                    </label>
+                    <input
+                      id="onboarding-grade"
+                      type="text"
+                      value={regGrade}
+                      onChange={(e) => setRegGrade(e.target.value)}
+                      maxLength={60}
+                      placeholder="8 SMP"
+                      className="inline-underline-input mx-1 inline-block w-40 max-w-full align-baseline font-display text-3xl font-bold sm:w-52 sm:text-4xl"
+                    />
+                  </h1>
+
+                  <p className="max-w-xl text-base leading-relaxed text-[#475569]">
+                    Nggak usah ribet daftar panjang! Cukup tulis nama &amp; kelasmu, mapelnya langsung nyesuain otomatis — plus langsung dapet{' '}
+                    <strong className="font-bold text-[#B45309]">
+                      {WELCOME_BONUS_COINS} Koin Gratis
+                    </strong>{' '}
+                    buat cobain 5 soal pertama!
+                  </p>
+
+                  {/* Quick grade presets */}
+                  <div>
+                    <p className="mb-2.5 text-xs font-bold text-[#526581]">
+                      Atau tap cepat kelas kamu di sini:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {QUICK_GRADE_PRESETS.map((preset) => {
+                        const active =
+                          regGrade.trim().toLowerCase() === preset.toLowerCase();
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setRegGrade(preset)}
+                            className={`playful-press min-h-[40px] rounded-2xl px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                              active
+                                ? 'bg-[#2563EB] text-white shadow-sm'
+                                : 'bg-white text-[#334155] ring-1 ring-[#D9E8F7] hover:bg-[#EAF3FF] hover:text-[#1D4ED8]'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {gradePreview && (
+                      <p className="mt-3 text-sm font-semibold text-[#1D4ED8]">
+                        Sip! Cocok buat {gradePreview.gradeLabel} · {gradePreview.fase} · {gradePreview.subjects.length} mata pelajaran siap pakai.
+                      </p>
+                    )}
+                  </div>
+
+                  {regError && (
+                    <p className="text-sm font-bold text-[#B91C1C]" role="alert">
+                      {regError}
+                    </p>
+                  )}
+
+                  <div>
+                    <button
+                      type="submit"
+                      disabled={regSubmitting}
+                      className="playful-press inline-flex min-h-[54px] items-center justify-center rounded-2xl bg-[#2563EB] px-8 py-3 font-display text-base font-bold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,0.55)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {regSubmitting ? 'Lagi nyiapin...' : 'Gas, Mulai Belajar!'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="flex lg:col-span-5">
+                <IllustrationFrame
+                  src={playfulSkyHero}
+                  alt="Pelajar Indonesia belajar ceria di meja belajar dekat jendela langit cerah"
+                  fallbackLabel="Siap nemenin PR kamu hari ini!"
+                  className="w-full lg:h-full"
+                />
+              </div>
+            </div>
+
+            {/* Light, youth-friendly 3-step explainer strip */}
+            <div className="grid gap-4 border-t border-[#DCE9F7] pt-8 sm:grid-cols-3">
               <div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-950 font-display tracking-tight">
-                  Halo, {user.name} 👋
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  Mau bahas PR atau latihan soal apa hari ini?
+                <p className="font-mono text-xs font-bold text-[#2563EB]">01.</p>
+                <h2 className="mt-1 font-display text-base font-bold text-[#17253B]">
+                  Jepret, upload, atau ketik soal
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-[#526581]">
+                  Tinggal pilih mapel terus foto buku PR-mu. Nggak perlu ngetik ulang kalau lagi buru-buru.
                 </p>
               </div>
-
-              <div className="relative shrink-0">
-                <select
-                  aria-label="Pilih Jenjang Sekolah"
-                  value={user.educationStage || 'SMP'}
-                  onChange={(e) =>
-                    handleUpdateEducationOrLimit({ stage: e.target.value as EducationStage })
-                  }
-                  className="appearance-none min-h-[38px] pl-3.5 pr-8 py-1.5 rounded-full bg-white border border-slate-200/90 text-xs font-extrabold text-slate-800 cursor-pointer focus:outline-none shadow-2xs"
-                >
-                  <option value="SMP">SMP</option>
-                  <option value="SMA">SMA</option>
-                  <option value="SMK">SMK</option>
-                  <option value="SD">SD</option>
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              <div>
+                <p className="font-mono text-xs font-bold text-[#2563EB]">02.</p>
+                <h2 className="mt-1 font-display text-base font-bold text-[#17253B]">
+                  Bahasa santai, gampang nyantol
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-[#526581]">
+                  Dijelasin pelan-pelan kayak kakak kelas yang asik, lengkap sama rumus kunci dan trik biar inget.
+                </p>
+              </div>
+              <div>
+                <p className="font-mono text-xs font-bold text-[#D97706]">03.</p>
+                <h2 className="mt-1 font-display text-base font-bold text-[#17253B]">
+                  Pakai Koin, tanya lanjutan gratis
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-[#526581]">
+                  Cuma 2 Koin per soal, dan kalau masih bingung kamu bisa nanya ulang sepuasnya tanpa kepotong koin!
+                </p>
               </div>
             </div>
+          </section>
+        ) : activeView === 'history' ? (
+          <div className="mx-auto w-full max-w-3xl">
+            <HistoryView
+              studentName={student.name}
+              sessions={historySessions}
+              loading={historyLoading}
+              error={historyError}
+              onOpenSession={(session) => {
+                setCurrentSession(session);
+                const matched = student.subjects.find(
+                  (s) => s.name.toLowerCase() === session.subject.toLowerCase()
+                );
+                if (matched) setSelectedSubject(matched);
+                setOpenedFromHistory(true);
+                setActiveView('work');
+                setWorkStep('result');
+              }}
+              onDeleteSession={handleDeleteSession}
+              onStartNew={startFreshHomework}
+            />
+          </div>
+        ) : activeView === 'coins' ? (
+          <div className="mx-auto w-full max-w-3xl">
+            <CoinShopView
+              studentName={student.name}
+              coins={student.coins}
+              transactions={coinTx}
+              loading={walletLoading}
+              paymentMode={paymentMode}
+              onBuyPackage={handleBuyPackage}
+              onBackToStudy={() => setActiveView('work')}
+            />
+          </div>
+        ) : workStep === 'subject' ? (
+          /* Step 1: Greeting & playful subject picker */
+          <section className="animate-calm-enter mx-auto w-full max-w-3xl">
+            <p className="text-sm font-bold text-[#526581]">
+              {student.gradeLabel} · Kurikulum Merdeka · {student.fase} · 1 soal = {SOLVE_COST_COINS} Koin
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#17253B] sm:text-4xl lg:text-[2.65rem]">
+              Hai {student.name}, kamu mau bikin PR apa hari ini?
+            </h1>
+            <p className="mt-2 text-base text-[#526581]">
+              Pilih mapelnya dulu ya, nanti penjelasannya kita bikin santai dan gampang diikuti!
+            </p>
 
-            {/* 2. Primary Action Cards (2 Clear Choices) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setScannerInitialMode('camera_scan');
-                  setScannerInitialTaskType('photo_question');
-                  setActiveSolution(null);
-                  setBelajarSubView('solver');
-                  setActiveTab('belajar');
-                }}
-                className="p-5 rounded-[28px] bg-[#DCE5B7] hover:bg-[#d2ddaa] text-left transition-all flex items-center justify-between gap-4 cursor-pointer border border-[#c8d49b]"
-              >
-                <div className="space-y-1">
-                  <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider text-emerald-950/70">
-                    Paling Cepat
-                  </span>
-                  <h2 className="text-lg font-extrabold text-slate-950 font-display">
-                    Foto Soal PR
-                  </h2>
-                  <p className="text-xs text-slate-700">
-                    Ambil foto atau unggah gambar soal
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-slate-950 text-white flex items-center justify-center shrink-0">
-                  <Camera className="w-6 h-6 text-[#8CE94B]" />
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setScannerInitialMode('text_input');
-                  setScannerInitialTaskType('text_simple');
-                  setActiveSolution(null);
-                  setBelajarSubView('solver');
-                  setActiveTab('belajar');
-                }}
-                className="p-5 rounded-[28px] bg-white hover:bg-slate-50 text-left transition-all flex items-center justify-between gap-4 cursor-pointer border border-slate-200/90 shadow-2xs"
-              >
-                <div className="space-y-1">
-                  <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                    Tanya AI Tutor
-                  </span>
-                  <h2 className="text-lg font-extrabold text-slate-950 font-display">
-                    Ketik Pertanyaan
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Penjelasan langkah demi langkah
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-[#EFEBF9] text-purple-700 flex items-center justify-center shrink-0">
-                  <FileEdit className="w-6 h-6" />
-                </div>
-              </button>
-            </div>
-
-            {/* 3. Pilih Mata Pelajaran (Clean 2x4 Grid) */}
-            <div className="rounded-[28px] bg-white border border-slate-200/80 p-5 space-y-3.5 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-slate-950 font-display">
-                  Pilih Mata Pelajaran
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScannerInitialMode('homework_aid');
-                    setScannerInitialTaskType('chapter_summary');
-                    setActiveSolution(null);
-                    setBelajarSubView('solver');
-                    setActiveTab('belajar');
-                  }}
-                  className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
-                >
-                  Buat Rangkuman Bab →
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {SUBJECT_LIST.map((subj) => {
-                  const visual =
-                    SUBJECT_VISUAL_THEMES[subj.id] || SUBJECT_VISUAL_THEMES.matematika;
-                  const IconComponent = visual.icon;
-                  return (
-                    <button
-                      key={subj.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedSubject(subj);
-                        setScannerInitialMode('text_input');
-                        setScannerInitialTaskType('text_simple');
-                        setActiveSolution(null);
-                        setBelajarSubView('solver');
-                        setActiveTab('belajar');
-                      }}
-                      className="p-3 rounded-2xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-slate-200/60 transition-all text-left flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <div
-                        className={`w-9 h-9 rounded-xl ${visual.cardBg} flex items-center justify-center shrink-0`}
-                      >
-                        <IconComponent className={`w-4 h-4 ${visual.iconColor}`} />
-                      </div>
-                      <span className="text-xs font-extrabold text-slate-900 leading-tight line-clamp-2">
-                        {subj.name}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 4. Quiet Single-Row Koin & Latihan Bar */}
-            <div className="rounded-2xl bg-white border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-              <div className="text-xs text-slate-600">
-                <strong className="text-slate-950 font-extrabold">Saldo {user.coins} Koin</strong>
-                <span> · Bonus {bonusBalance} · Top-Up {paidBalance}</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {!user.isVip && (
+            <div className="mt-7 grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+              {student.subjects.map((subject) => {
+                const visual = getSubjectVisual(subject.id);
+                return (
                   <button
+                    key={subject.id}
                     type="button"
-                    onClick={() => setShowRewardedAdModal(true)}
-                    className="px-3 py-1.5 rounded-full bg-[#EAF7DF] hover:bg-[#dcf2ca] text-slate-900 font-extrabold text-xs flex items-center gap-1 cursor-pointer"
+                    onClick={() => handlePickSubject(subject)}
+                    className="playful-press flex min-h-[82px] items-center gap-3.5 rounded-3xl bg-white px-4 py-4 text-left shadow-[0_6px_22px_-10px_rgba(37,99,235,0.14)] ring-1 ring-[#D9E8F7] hover:-translate-y-0.5 hover:ring-[#2563EB] focus-visible:outline-2 focus-visible:outline-[#2563EB]"
                   >
-                    <Play className="w-3 h-3 fill-current" />
-                    <span>+{COIN_CONFIG.REWARD_AD_BONUS_COINS} Gratis</span>
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${visual.tint}`}
+                    >
+                      {visual.icon}
+                    </span>
+                    <span className="font-display text-base font-bold leading-snug text-[#17253B]">
+                      {subject.shortLabel}
+                    </span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBelajarSubView('wallet');
-                    setActiveTab('belajar');
-                  }}
-                  className="px-3 py-1.5 rounded-full bg-slate-900 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Isi Koin</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowTransferModal(true)}
-                  className="px-3 py-1.5 rounded-full bg-[#F4F5F6] hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1 cursor-pointer"
-                >
-                  <Send className="w-3 h-3" />
-                  <span>Kirim</span>
-                </button>
-              </div>
+                );
+              })}
             </div>
-          </div>
-        )}
+          </section>
+        ) : workStep === 'input' && selectedSubject ? (
+          /* Step 2: Input choice (camera / upload / text) */
+          <section className="animate-calm-enter mx-auto w-full max-w-3xl">
+            <button
+              type="button"
+              onClick={() => {
+                setWorkStep('subject');
+                setInputError(null);
+                setSolveError(null);
+                setNeedsCoins(false);
+              }}
+              className="mb-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-2 py-1 text-sm font-bold text-[#526581] transition-colors hover:text-[#17253B]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Ganti mapel
+            </button>
 
-        {/* ===================================================================
-            TAB 2: RIWAYAT & LATIHAN (Clean 2-Tab Switcher)
-           =================================================================== */}
-        {activeTab === 'riwayat' && (
-          <div className="space-y-4">
-            {/* Segmented Switcher */}
-            <div className="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-full border border-slate-200/80">
-              <button
-                type="button"
-                onClick={() => setRiwayatSubTab('history')}
-                className={`min-h-[38px] rounded-full text-xs font-extrabold transition-all cursor-pointer ${
-                  riwayatSubTab === 'history'
-                    ? 'study-green-btn'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Riwayat Soal ({history.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setRiwayatSubTab('bank_soal')}
-                className={`min-h-[38px] rounded-full text-xs font-extrabold transition-all cursor-pointer ${
-                  riwayatSubTab === 'bank_soal'
-                    ? 'study-green-btn'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Bank Soal &amp; Materi
-              </button>
-            </div>
-
-            {riwayatSubTab === 'history' ? (
-              <div className="rounded-[28px] bg-white border border-slate-200/80 p-5 space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-extrabold text-slate-950 font-display">
-                    Pembahasan Tersimpan (0 Koin)
-                  </h2>
-                  {history.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => updateAndPersistHistory([])}
-                      className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
-                    >
-                      Bersihkan
-                    </button>
-                  )}
-                </div>
-
-                {history.length === 0 ? (
-                  <div className="py-10 text-center space-y-3">
-                    <p className="text-xs text-slate-500">
-                      Belum ada riwayat soal yang kamu tanyakan.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setScannerInitialMode('camera_scan');
-                        setBelajarSubView('solver');
-                        setActiveTab('belajar');
-                      }}
-                      className="px-5 py-2.5 rounded-full study-green-btn font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Mulai Foto Soal PR</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {history.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200/70 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <p className="text-[11px] font-semibold text-slate-500">
-                            {item.result.subject} · {item.educationGrade}
-                          </p>
-                          <p className="text-xs sm:text-sm font-bold text-slate-950 line-clamp-1">
-                            {item.result.detectedQuestion}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSavedHistoryItem(item)}
-                          className="px-3.5 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0 cursor-pointer"
-                        >
-                          Buka
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {/* Bank Soal Kemendikdasmen */}
-                <div className="rounded-[28px] bg-white border border-slate-200/80 p-5 space-y-3 shadow-2xs">
-                  <div>
-                    <h2 className="text-sm font-extrabold text-slate-950 font-display">
-                      Bank Soal Ruang Murid
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Pilih soal latihan kurikulum nasional untuk dibahas bersama AI
-                    </p>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {RUANG_MURID_BANK_SOAL.map((soal) => {
-                      const matchedSubject =
-                        SUBJECT_LIST.find((s) => s.name === soal.subject) || SUBJECT_LIST[0];
-                      return (
-                        <div
-                          key={soal.id}
-                          className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200/70 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-emerald-800">
-                              {soal.subject} · {soal.stage}
-                            </span>
-                            <span className="text-[11px] text-slate-400">{soal.badge}</span>
-                          </div>
-                          <h3 className="text-xs sm:text-sm font-extrabold text-slate-950">
-                            {soal.topic}
-                          </h3>
-                          <p className="text-xs text-slate-600 line-clamp-2">
-                            {soal.question}
-                          </p>
-                          <div className="pt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedSubject(matchedSubject);
-                                setActiveTab('belajar');
-                                setBelajarSubView('solver');
-                                handleSolveQuestion({
-                                  taskType: 'text_simple',
-                                  textQuestion: soal.question,
-                                  subject: soal.subject,
-                                  additionalContext: `Bank Soal Ruang Murid (${soal.badge})`,
-                                });
-                              }}
-                              className="px-4 py-2 rounded-full study-green-btn text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>Bahas Soal Ini</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Modul Ringkas Ruang Murid */}
-                <div className="rounded-[28px] bg-white border border-slate-200/80 p-5 space-y-3 shadow-2xs">
-                  <h2 className="text-sm font-extrabold text-slate-950 font-display">
-                    Sumber Belajar &amp; Rangkuman Bab
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {RUANG_MURID_SUMBER_BELAJAR.map((modul) => {
-                      const matchedSubject =
-                        SUBJECT_LIST.find((s) => s.name === modul.subject) || SUBJECT_LIST[0];
-                      return (
-                        <button
-                          key={modul.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedSubject(matchedSubject);
-                            setActiveTab('belajar');
-                            setBelajarSubView('solver');
-                            handleSolveQuestion({
-                              taskType: 'chapter_summary',
-                              textQuestion: modul.summaryPrompt,
-                              subject: modul.subject,
-                              additionalContext: `Sumber Belajar Ruang Murid (${modul.fase})`,
-                            });
-                          }}
-                          className="p-3.5 rounded-2xl bg-[#F8FAFC] hover:bg-slate-100/80 border border-slate-200/70 text-left space-y-1 transition-colors cursor-pointer"
-                        >
-                          <span className="text-[11px] font-bold text-emerald-700">
-                            {modul.type} · {modul.stage}
-                          </span>
-                          <h3 className="text-xs font-extrabold text-slate-950">
-                            {modul.title}
-                          </h3>
-                          <p className="text-[11px] text-slate-500 line-clamp-2">
-                            {modul.fase}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ===================================================================
-            TAB 3: BELAJAR (Solver / Solution / Wallet)
-           =================================================================== */}
-        {activeTab === 'belajar' && (
-          <div className="space-y-4">
-            {refundBannerMsg && (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-950 flex items-center justify-between gap-3">
-                <span>{refundBannerMsg}</span>
-                <button
-                  type="button"
-                  onClick={() => setRefundBannerMsg(null)}
-                  className="px-2.5 py-1 rounded-lg bg-white text-emerald-900 border border-emerald-200 cursor-pointer"
-                >
-                  Tutup
-                </button>
-              </div>
-            )}
+            <p className="text-sm font-bold text-[#2563EB]">
+              {selectedSubject.name} · {student.gradeLabel} · Biaya {SOLVE_COST_COINS} Koin
+            </p>
+            <h1 className="mt-1.5 font-display text-3xl font-bold leading-snug tracking-tight text-[#17253B] sm:text-4xl">
+              OK, {student.name}. Kamu mau foto soalnya, upload di sini, atau ketik soalnya?
+            </h1>
 
             {solveError && (
-              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-900 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{solveError}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSolveError(null)}
-                  className="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-800 font-bold cursor-pointer shrink-0"
-                >
-                  Coba Lagi
-                </button>
+              <div
+                className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FEF2F2] px-4 py-3.5 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
+                role="alert"
+              >
+                <span>{solveError}</span>
+                {needsCoins && (
+                  <button
+                    type="button"
+                    onClick={openCoinsTab}
+                    className="playful-press inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#D97706] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#B45309] whitespace-nowrap shrink-0"
+                  >
+                    <Coins className="h-4 w-4" />
+                    Isi Koin Sekarang
+                  </button>
+                )}
               </div>
             )}
 
-            {belajarSubView === 'wallet' ? (
-              <TopUpGateway
-                user={user}
-                onWatchRewardedAd={() => setShowRewardedAdModal(true)}
-                onUserUpdated={(updatedUser) => {
-                  updateAndPersistUser(updatedUser);
-                  showToast('Top-Up Koin Berhasil!');
-                }}
-              />
-            ) : activeSolution ? (
-              <SolutionViewer
-                item={activeSolution}
-                currentCoins={user.coins}
-                isVip={Boolean(user.isVip)}
-                openedFromHistory={openedFromHistory}
-                onAskFollowUp={handleAskFollowUp}
-                onReportAnswer={handleReportAnswer}
-                onScanAnother={() => {
-                  setActiveSolution(null);
-                  setOpenedFromHistory(false);
-                }}
-                onBackToDashboard={() => {
-                  setActiveSolution(null);
-                  setOpenedFromHistory(false);
-                  setActiveTab('beranda');
-                }}
-              />
-            ) : (
-              <ScannerCropTool
-                selectedSubject={selectedSubject}
-                onSelectSubject={(subj) => setSelectedSubject(subj)}
-                initialMode={scannerInitialMode}
-                initialTaskType={scannerInitialTaskType}
-                educationGrade={user.educationGrade || 'SMP Kelas 8'}
-                coins={user.coins}
-                bonusCoins={bonusBalance}
-                paidCoins={paidBalance}
-                isVip={Boolean(user.isVip)}
-                isSolving={isSolving}
-                onBackToDashboard={() => setActiveTab('beranda')}
-                onSubmitQuestion={handleSolveQuestion}
-                onOutOfCoinsTrigger={() => setShowOutOfCoinsModal(true)}
-              />
-            )}
-          </div>
-        )}
-
-        {/* ===================================================================
-            TAB 4: PROFIL & KONTROL WALI
-           =================================================================== */}
-        {activeTab === 'profil' && (
-          <div className="space-y-4">
-            {/* Student Profile Card */}
-            <div className="rounded-[28px] bg-white border border-slate-200/80 p-5 sm:p-6 space-y-5 shadow-2xs">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#EAF7DF] border border-[#CBE8B5] flex items-center justify-center font-extrabold text-base text-slate-900">
-                    {user.name.slice(0, 2).toUpperCase()}
-                  </div>
+            <form
+              onSubmit={handleSolveSubmit}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                handleFileUpload(e.dataTransfer.files?.[0]);
+              }}
+              className={`mt-6 rounded-[28px] bg-white p-5 shadow-[0_10px_30px_-12px_rgba(37,99,235,0.14)] ring-1 transition-colors sm:p-7 ${
+                dragActive ? 'ring-2 ring-[#2563EB] bg-[#F2F8FF]' : 'ring-[#D9E8F7]'
+              }`}
+            >
+              {/* Camera & Upload equal playful actions */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputMode('camera');
+                    setCameraOpen(true);
+                  }}
+                  className="playful-press flex min-h-[76px] items-center gap-3.5 rounded-2xl border-2 border-[#DCE9F7] bg-[#F4F9FF] px-5 py-4 text-left hover:border-[#2563EB] hover:bg-[#EAF3FF]"
+                >
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#2563EB] text-white shadow-sm">
+                    <Camera className="h-5 w-5" aria-hidden="true" />
+                  </span>
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-extrabold text-slate-950 font-display">
-                        {user.name}
-                      </h2>
-                      {user.isVip && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold flex items-center gap-1">
-                          <Crown className="w-3 h-3" />
-                          VIP
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5">
-                      <span className="font-mono font-bold text-slate-700">{user.bantuprId}</span>
+                    <span className="block font-display text-base font-bold text-[#17253B]">
+                      Foto soalnya
+                    </span>
+                    <span className="block text-xs font-medium text-[#526581]">
+                      Jepret langsung pakai kamera
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => uploadInputRef.current?.click()}
+                  className="playful-press flex min-h-[76px] items-center gap-3.5 rounded-2xl border-2 border-[#DCE9F7] bg-[#FFFDF7] px-5 py-4 text-left hover:border-[#D97706] hover:bg-[#FFFBEB]"
+                >
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#D97706]">
+                    <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <span className="block font-display text-base font-bold text-[#17253B]">
+                      Upload di sini
+                    </span>
+                    <span className="block text-xs font-medium text-[#526581]">
+                      Pilih dari galeri (JPG/PNG)
+                    </span>
+                  </div>
+                </button>
+                <input
+                  ref={uploadInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFileUpload(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              {/* Image preview */}
+              {imageDataUrl && (
+                <div className="mt-5 flex flex-col gap-3 rounded-2xl bg-[#F4F9FF] p-3 ring-1 ring-[#D9E8F7] sm:flex-row sm:items-center">
+                  <img
+                    src={imageDataUrl}
+                    alt="Pratinjau foto soal"
+                    className="aspect-[4/3] w-full rounded-xl object-cover sm:w-40"
+                  />
+                  <div className="flex flex-1 flex-col items-start gap-2 px-1">
+                    <p className="font-display text-sm font-bold text-[#17253B]">
+                      Foto soal udah siap dicek!
+                    </p>
+                    <p className="text-xs text-[#526581]">
+                      Mau tambah catatan kecil di bawah? Boleh banget, atau langsung klik kerjakan.
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={handleCopyUserId}
-                        className="text-emerald-700 font-bold hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                        onClick={() => setCameraOpen(true)}
+                        className="playful-press min-h-[38px] rounded-xl border border-[#D9E8F7] bg-white px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-[#EAF3FF]"
                       >
-                        {copiedId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedId ? 'Tersalin' : 'Salin ID'}</span>
+                        Foto ulang
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImageDataUrl(null)}
+                        className="playful-press inline-flex min-h-[38px] items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        Hapus foto
                       </button>
                     </div>
                   </div>
                 </div>
+              )}
 
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Keluar</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    Jenjang Sekolah
-                  </label>
-                  <select
-                    value={user.educationStage || 'SMP'}
-                    onChange={(e) =>
-                      handleUpdateEducationOrLimit({ stage: e.target.value as EducationStage })
-                    }
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-bold text-slate-900"
+              {/* Paragraph text field */}
+              <div className="mt-6">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="homework-text"
+                    className="font-display text-sm font-bold text-[#17253B]"
                   >
-                    <option value="SMP">SMP / MTs</option>
-                    <option value="SMA">SMA / MA</option>
-                    <option value="SMK">SMK (Kejuruan)</option>
-                    <option value="SD">SD / MI</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    Kelas Aktif
+                    Atau ketik soalnya di sini
                   </label>
-                  <select
-                    value={user.educationGrade || 'SMP Kelas 8'}
-                    onChange={(e) => handleUpdateEducationOrLimit({ grade: e.target.value })}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-bold text-slate-900"
-                  >
-                    {EDUCATION_CATALOG[(user.educationStage as EducationStage) || 'SMP'].grades.map(
-                      (g) => (
-                        <option key={g} value={g}>
-                          {g}
-                        </option>
-                      )
-                    )}
-                  </select>
-                </div>
-
-                {user.educationStage === 'SMK' && (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                      Jurusan SMK
-                    </label>
-                    <select
-                      value={user.smkMajor || SMK_MAJORS[0]}
-                      onChange={(e) => handleUpdateEducationOrLimit({ smkMajor: e.target.value })}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-bold text-slate-900"
-                    >
-                      {SMK_MAJORS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Guardian Controls & Account Privacy */}
-            <div className="rounded-[28px] bg-white border border-slate-200/80 p-5 sm:p-6 space-y-4 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                <h3 className="text-sm font-extrabold text-slate-950 font-display">
-                  Kontrol Orang Tua &amp; Privasi
-                </h3>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200/70 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-700">Batas Pemakaian Koin Harian</span>
-                  <span className="font-mono font-bold text-emerald-700">
-                    Terpakai: {user.dailyCoinsUsed || 0} / {user.dailyCoinLimit || 100} 🪙
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={10}
-                    max={500}
-                    value={dailyLimitInput}
-                    onChange={(e) => setDailyLimitInput(Number(e.target.value))}
-                    className="w-28 min-h-[38px] px-3 py-1 rounded-xl border border-slate-200 bg-white font-mono text-xs font-bold"
-                  />
                   <button
                     type="button"
-                    onClick={() =>
-                      handleUpdateEducationOrLimit({ dailyCoinLimit: dailyLimitInput })
-                    }
-                    className="px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                    onClick={() => {
+                      setQuestionText(selectedSubject.sampleQuestion);
+                      setInputMode('text');
+                      setInputError(null);
+                    }}
+                    className="min-h-[36px] text-xs font-bold text-[#2563EB] underline underline-offset-4 hover:text-[#1D4ED8]"
                   >
-                    Simpan Batas
+                    Cobain contoh soal
                   </button>
                 </div>
+                <textarea
+                  id="homework-text"
+                  rows={4}
+                  value={questionText}
+                  onChange={(e) => {
+                    setQuestionText(e.target.value);
+                    if (!imageDataUrl) setInputMode('text');
+                  }}
+                  maxLength={4000}
+                  placeholder={selectedSubject.sampleQuestion}
+                  className="w-full resize-y rounded-2xl border-2 border-[#DCE9F7] bg-[#FAFCFF] px-4 py-3 text-[15px] leading-relaxed text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white"
+                />
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">
-                  Hapus seluruh riwayat soal dan data akun secara permanen
-                </span>
-                {!confirmDeleteAccount ? (
+              {inputError && (
+                <p className="mt-3 text-sm font-bold text-[#B91C1C]" role="alert">
+                  {inputError}
+                </p>
+              )}
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[#E6EFFA] pt-5">
+                <p className="text-xs font-semibold text-[#526581] tabular-nums">
+                  Saldo kamu: <strong className="text-[#17253B]">{student.coins} Koin</strong> · Pakai {SOLVE_COST_COINS} Koin
+                </p>
+
+                {student.coins < SOLVE_COST_COINS ? (
                   <button
                     type="button"
-                    onClick={() => setConfirmDeleteAccount(true)}
-                    className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                    onClick={openCoinsTab}
+                    className="playful-press inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#D97706] px-7 py-3 font-display text-base font-bold text-white shadow-sm hover:bg-[#B45309] sm:w-auto"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Hapus Akun</span>
+                    <Coins className="h-5 w-5" />
+                    Isi Koin Dulu Yuk
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleDeleteAccountPermanently}
-                      className="px-3.5 py-1.5 rounded-full bg-rose-600 text-white text-xs font-extrabold cursor-pointer"
-                    >
-                      Ya, Hapus
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteAccount(false)}
-                      className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                  </div>
+                  <button
+                    type="submit"
+                    className="playful-press inline-flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-[#2563EB] px-8 py-3 font-display text-base font-bold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] sm:w-auto"
+                  >
+                    Kerjain Sekarang ({SOLVE_COST_COINS} Koin)
+                  </button>
                 )}
               </div>
+            </form>
+          </section>
+        ) : workStep === 'processing' ? (
+          /* Step 3: Warm playful processing state */
+          <section
+            className="animate-calm-enter mx-auto w-full max-w-2xl rounded-[28px] bg-white p-6 text-center shadow-[0_10px_30px_-12px_rgba(37,99,235,0.14)] ring-1 ring-[#D9E8F7] sm:p-10"
+            aria-live="polite"
+          >
+            <h1 className="font-display text-2xl font-bold leading-snug tracking-tight text-[#17253B] sm:text-3xl">
+              Hi {student.name}, aku sedang mengerjakan PR kamu, jangan ditutup ya! Nanti jawabannya akan muncul di sini:
+            </h1>
+
+            <div className="mx-auto mt-6 max-w-xs">
+              <IllustrationFrame
+                src={playfulSolvingClouds}
+                alt="Meja belajar ceria dengan buku catatan dan kaca pembesar di bawah langit cerah"
+                fallbackLabel="Lagi nyusun penjelasan santai buat kamu..."
+              />
             </div>
 
-            {/* Subtle Collapsible Toggle for Technical Diagnostics */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setShowDiagnostics((v) => !v)}
-                className="w-full py-2.5 px-4 rounded-2xl bg-white/70 border border-slate-200/70 text-xs font-bold text-slate-500 hover:text-slate-800 flex items-center justify-between cursor-pointer"
-              >
-                <span>Mode Pengembang &amp; Diagnostik AI Router</span>
-                <ChevronDown
-                  className={`w-4 h-4 transition-transform ${showDiagnostics ? 'rotate-180' : ''}`}
-                />
-              </button>
-
-              {showDiagnostics && (
-                <div className="mt-3">
-                  <SuperadminAgentPool />
-                </div>
-              )}
+            <div className="mx-auto mt-6 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#E6F0FC]">
+              <div className="animate-gentle-progress h-full w-1/2 rounded-full bg-[#2563EB]" />
             </div>
+
+            {(imageDataUrl || questionText.trim()) && (
+              <div className="mx-auto mt-7 max-w-md border-t border-[#E6EFFA] pt-5 text-left">
+                <p className="text-xs font-bold text-[#64748B]">
+                  Soal yang lagi dikerjain · {selectedSubject?.shortLabel ?? ''}
+                </p>
+                {imageDataUrl && (
+                  <img
+                    src={imageDataUrl}
+                    alt="Foto soal yang sedang diproses"
+                    className="mt-3 max-h-40 rounded-2xl object-cover ring-1 ring-[#D9E8F7]"
+                  />
+                )}
+                {questionText.trim() && (
+                  <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-[#334155]">
+                    {questionText.trim()}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        ) : currentSession ? (
+          /* Step 4: Answer renders right in place */
+          <div className="mx-auto w-full max-w-3xl">
+            <SolutionCard
+              student={student}
+              session={currentSession}
+              onFollowUp={handleFollowUp}
+              onNewSubject={startFreshHomework}
+              onRetakePhoto={triggerQuickCamera}
+              onBackToHistory={openedFromHistory ? openHistoryTab : undefined}
+            />
           </div>
-        )}
+        ) : null}
       </main>
 
-      {/* ===================================================================
-          CLEAN 4-TAB BOTTOM NAVIGATION (Mobile)
-         =================================================================== */}
-      <nav
-        aria-label="Navigasi Utama"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-3 py-1.5"
-      >
-        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('beranda');
-              setActiveSolution(null);
-            }}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
-              activeTab === 'beranda' ? 'text-emerald-700 bg-emerald-50/70' : 'text-slate-500'
-            }`}
-          >
-            <Home className="w-4 h-4" />
-            <span>Beranda</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setBelajarSubView('solver');
-              setActiveTab('belajar');
-            }}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
-              activeTab === 'belajar' ? 'text-emerald-700 bg-emerald-50/70' : 'text-slate-500'
-            }`}
-          >
-            <Camera className="w-4 h-4" />
-            <span>Belajar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('riwayat')}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
-              activeTab === 'riwayat' ? 'text-emerald-700 bg-emerald-50/70' : 'text-slate-500'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            <span>Riwayat</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('profil')}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
-              activeTab === 'profil' ? 'text-emerald-700 bg-emerald-50/70' : 'text-slate-500'
-            }`}
-          >
-            <UserIcon className="w-4 h-4" />
-            <span>Profil</span>
-          </button>
-        </div>
-      </nav>
+      {/* Playful mobile-style floating bottom dock (visible once signed in) */}
+      {student && (
+        <BottomDock
+          activeTab={dockActiveTab}
+          coins={student.coins}
+          onSelectWork={() => {
+            setProfileOpen(false);
+            setActiveView('work');
+          }}
+          onQuickCamera={() => {
+            setProfileOpen(false);
+            triggerQuickCamera();
+          }}
+          onSelectHistory={() => {
+            setProfileOpen(false);
+            openHistoryTab();
+          }}
+          onSelectCoins={() => {
+            setProfileOpen(false);
+            openCoinsTab();
+          }}
+          onOpenProfile={() => setProfileOpen(true)}
+        />
+      )}
 
       {/* Modals */}
-      <OutOfCoinsModal
-        isOpen={showOutOfCoinsModal}
-        onClose={() => setShowOutOfCoinsModal(false)}
-        onWatchRewardedAd={() => {
-          setShowOutOfCoinsModal(false);
-          setShowRewardedAdModal(true);
-        }}
-        onGoToTopUp={() => {
-          setShowOutOfCoinsModal(false);
-          setBelajarSubView('wallet');
-          setActiveTab('belajar');
+      <CameraCaptureModal
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(dataUrl) => {
+          setImageDataUrl(dataUrl);
+          setInputMode('camera');
+          setInputError(null);
         }}
       />
 
-      <MonetagRewardedAdModal
-        isOpen={showRewardedAdModal}
-        config={monetagConfig}
-        onClose={() => setShowRewardedAdModal(false)}
-        onClaimReward={handleClaimRewardedAdCoins}
-      />
-
-      <CoinTransferModal
-        isOpen={showTransferModal}
-        user={user}
-        onClose={() => setShowTransferModal(false)}
-        onTransferSuccess={(updatedSender, message) => {
-          updateAndPersistUser(updatedSender);
-          showToast(message || 'Transfer Koin berhasil dikirim!');
-        }}
-      />
+      {student && (
+        <ProfileModal
+          isOpen={profileOpen}
+          student={student}
+          onClose={() => setProfileOpen(false)}
+          onSave={handleSaveProfile}
+          onOpenCoins={openCoinsTab}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }
+
+export default App;

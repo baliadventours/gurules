@@ -1,0 +1,395 @@
+import type { FollowUpEntry, HomeworkAnswer, StudentProfile } from './types.ts';
+
+export interface CloudflareAIEnv {
+  /** Native Cloudflare Workers AI binding (`"ai": { "binding": "AI" }` in wrangler.jsonc) */
+  AI?: {
+    run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
+  };
+  /** Optional REST API credentials for local preview / Node.js or external deployments */
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
+  CLOUDFLARE_TEXT_MODEL?: string;
+  CLOUDFLARE_VISION_MODEL?: string;
+}
+
+export const DEFAULT_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export const DEFAULT_VISION_MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
+
+export function getCloudflareAIMode(env: CloudflareAIEnv): 'binding' | 'rest' | 'demo-preview' {
+  if (env.AI && typeof env.AI.run === 'function') return 'binding';
+  if (env.CLOUDFLARE_ACCOUNT_ID?.trim() && env.CLOUDFLARE_API_TOKEN?.trim()) return 'rest';
+  return 'demo-preview';
+}
+
+function extractTextFromCfResponse(payload: unknown): string {
+  if (typeof payload === 'string') return payload;
+  if (!payload || typeof payload !== 'object') return '';
+
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.response === 'string') return obj.response;
+  if (Array.isArray(obj.choices) && obj.choices.length > 0) {
+    const first = obj.choices[0] as Record<string, unknown>;
+    const message = first?.message as Record<string, unknown> | undefined;
+    if (message && typeof message.content === 'string') return message.content;
+    if (Array.isArray(message?.content)) {
+      return message.content
+        .map((c) => (typeof c === 'object' && c && 'text' in c ? String((c as { text: unknown }).text) : ''))
+        .join('');
+    }
+  }
+  if (obj.result && typeof obj.result === 'object') {
+    return extractTextFromCfResponse(obj.result);
+  }
+  return '';
+}
+
+function extractJsonBlock(rawText: string): Record<string, unknown> | null {
+  const trimmed = rawText.trim();
+  const candidates: string[] = [trimmed];
+
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) candidates.unshift(fenceMatch[1].trim());
+
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
+function normalizeAnswer(
+  rawText: string,
+  subject: string,
+  fallbackQuestion: string
+): HomeworkAnswer {
+  const parsed = extractJsonBlock(rawText);
+  if (parsed) {
+    const stepsRaw = Array.isArray(parsed.steps) ? parsed.steps : [];
+    const steps = stepsRaw
+      .map((item, idx) => {
+        if (typeof item === 'string') {
+          return { stepNumber: idx + 1, title: `Langkah ${idx + 1}`, explanation: item };
+        }
+        if (item && typeof item === 'object') {
+          const s = item as Record<string, unknown>;
+          return {
+            stepNumber: Number(s.stepNumber) || idx + 1,
+            title: String(s.title || `Langkah ${idx + 1}`).trim(),
+            explanation: String(s.explanation || '').trim(),
+          };
+        }
+        return null;
+      })
+      .filter((s): s is { stepNumber: number; title: string; explanation: string } =>
+        Boolean(s && s.explanation)
+      );
+
+    const formulas = Array.isArray(parsed.formulas)
+      ? parsed.formulas.map((f) => String(f).trim()).filter(Boolean)
+      : [];
+
+    let practice: HomeworkAnswer['practice'] = undefined;
+    if (parsed.practice && typeof parsed.practice === 'object') {
+      const p = parsed.practice as Record<string, unknown>;
+      const options = Array.isArray(p.options)
+        ? p.options.map((o) => String(o).trim()).filter(Boolean)
+        : [];
+      if (p.question && options.length >= 2 && p.correctAnswer) {
+        practice = {
+          question: String(p.question).trim(),
+          options: options.slice(0, 4),
+          correctAnswer: String(p.correctAnswer).trim(),
+          explanation: String(p.explanation || '').trim(),
+        };
+      }
+    }
+
+    return {
+      detectedQuestion: String(parsed.detectedQuestion || fallbackQuestion || 'Soal dari foto kamu').trim(),
+      subject: String(parsed.subject || subject).trim(),
+      shortAnswer: String(parsed.shortAnswer || 'Yuk cek langkah penyelesaiannya di bawah ya!').trim(),
+      conceptSummary: String(parsed.conceptSummary || '').trim(),
+      formulas,
+      steps:
+        steps.length > 0
+          ? steps
+          : [{ stepNumber: 1, title: 'Cara Ngerjainnya', explanation: rawText.trim() }],
+      tutorTip: String(
+        parsed.tutorTip || 'Coba tutup dulu jawabannya terus tes kerjain ulang — dijamin langsung nempel!'
+      ).trim(),
+      practice,
+    };
+  }
+
+  const cleaned = rawText.trim();
+  const paragraphs = cleaned
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  return {
+    detectedQuestion: fallbackQuestion || 'Soal dari foto yang kamu kirim',
+    subject,
+    shortAnswer: paragraphs[0]?.slice(0, 220) || 'Pembahasannya udah siap di bawah ya!',
+    conceptSummary: '',
+    formulas: [],
+    steps: paragraphs.map((p, i) => ({
+      stepNumber: i + 1,
+      title: `Langkah ${i + 1}`,
+      explanation: p,
+    })),
+    tutorTip: 'Masih ada step yang bikin garuk kepala? Langsung tanya aja di kolom bawah, gratis kok!',
+  };
+}
+
+function buildSystemPrompt(student: StudentProfile, subject: string): string {
+  return [
+    `Kamu adalah kakak tutor PR yang asik, santai, sabar, dan ramah untuk pelajar Indonesia bernama ${student.name}.`,
+    `Profil siswa: ${student.gradeLabel} (Kurikulum Merdeka, ${student.fase}).`,
+    `Mata pelajaran: ${subject}.`,
+    `Gaya bahasa WAJIB:`,
+    `- Pakai bahasa Indonesia yang ringan, santai, gaya anak muda yang sopan dan akrab (contoh: "Nah, gampang kok!", "Yuk kita bedah pelan-pelan", "Biar nggak bingung...").`,
+    `- Hindari bahasa buku teks yang terlalu kaku atau ribet. Jelaskan seperti teman pintar yang lagi bantuin belajar bareng.`,
+    `- Tetap 100% akurat secara hitungan, konsep, dan sesuai level ${student.gradeLabel}.`,
+    `Selalu kembalikan HANYA JSON valid (tanpa teks lain di luar JSON) dengan struktur:`,
+    `{`,
+    `  "detectedQuestion": "teks soal lengkap yang terbaca dari input atau foto",`,
+    `  "subject": "${subject}",`,
+    `  "shortAnswer": "jawaban akhirnya yang singkat, jelas, dan langsung ketemu",`,
+    `  "conceptSummary": "1 kalimat santai yang bikin langsung paham inti materinya",`,
+    `  "formulas": ["rumus atau aturan kunci kalau ada"],`,
+    `  "steps": [`,
+    `    { "stepNumber": 1, "title": "judul langkah singkat & santai", "explanation": "penjelasan ringan step-by-step yang gampang diikuti" }`,
+    `  ],`,
+    `  "tutorTip": "1 trik belajar ringan biar gampang inget pas ulangan",`,
+    `  "practice": {`,
+    `    "question": "1 soal latihan mirip yang seru & singkat",`,
+    `    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],`,
+    `    "correctAnswer": "A. ...",`,
+    `    "explanation": "penjelasan santai kenapa opsi itu yang benar"`,
+    `  }`,
+    `}`,
+  ].join('\n');
+}
+
+async function runCloudflareChat(
+  env: CloudflareAIEnv,
+  model: string,
+  messages: Array<{
+    role: 'system' | 'user' | 'assistant';
+    content: string | Array<Record<string, unknown>>;
+  }>
+): Promise<string> {
+  if (env.AI && typeof env.AI.run === 'function') {
+    const result = await env.AI.run(model, {
+      messages,
+      max_tokens: 1400,
+      temperature: 0.3,
+    });
+    return extractTextFromCfResponse(result);
+  }
+
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const apiToken = env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!accountId || !apiToken) {
+    throw new Error('CLOUDFLARE_AI_NOT_CONFIGURED');
+  }
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      max_tokens: 1400,
+      temperature: 0.3,
+    }),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    throw new Error(`Cloudflare Workers AI HTTP ${response.status}: ${errBody.slice(0, 240)}`);
+  }
+
+  const json = await response.json();
+  return extractTextFromCfResponse(json);
+}
+
+function buildDemoFallbackAnswer(
+  student: StudentProfile,
+  subject: string,
+  questionText: string,
+  hasImage: boolean
+): HomeworkAnswer {
+  const cleanQ = questionText.trim();
+  if (hasImage && !cleanQ) {
+    return {
+      detectedQuestion: 'Foto soal udah mendarat aman! (Lagi di Mode Pratinjau karena Cloudflare Workers AI belum tersambung).',
+      subject,
+      shortAnswer: 'Foto kamu udah aman tersimpan! Sambungkan Cloudflare Workers AI biar soal di fotomu langsung dibaca dan dihitung otomatis.',
+      conceptSummary: `Begitu nyambung ke Cloudflare Workers AI, sistem langsung nyesuain gaya bahasa buat ${student.gradeLabel} (${student.fase}).`,
+      formulas: [],
+      steps: [
+        {
+          stepNumber: 1,
+          title: 'Foto udah ke-upload rapi',
+          explanation: 'Gambar soal kamu barusan udah dicek formatnya dan disimpan aman ke penyimpanan R2 / lokal.',
+        },
+        {
+          stepNumber: 2,
+          title: 'Tinggal aktifin Cloudflare Workers AI',
+          explanation:
+            'Kalau udah di-deploy ke Cloudflare Workers (pakai tombol Deploy to Cloudflare), binding AI otomatis baca foto pakai Llama Vision tanpa ribet API key!',
+        },
+      ],
+      tutorTip: 'Kalau lagi nyoba di lokal, cukup pasang CLOUDFLARE_ACCOUNT_ID dan CLOUDFLARE_API_TOKEN di env ya!',
+    };
+  }
+
+  return {
+    detectedQuestion: cleanQ || `Latihan ${subject}`,
+    subject,
+    shortAnswer: 'Mode Pratinjau lagi aktif — sambungkan Cloudflare Workers AI biar jawabannya langsung keitung otomatis ya!',
+    conceptSummary: `Pembahasan ${subject} bakal dijelasin santai & pas buat ${student.gradeLabel} (${student.fase}).`,
+    formulas: [],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Tangkap dulu info penting di soal',
+        explanation: `Coba baca santai soal "${cleanQ || subject}" terus tandai angka atau kata kunci utamanya biar nggak kecoh.`,
+      },
+      {
+        stepNumber: 2,
+        title: 'Cocokin sama materi kelasmu',
+        explanation: `Pakai konsep ${subject} standar ${student.gradeLabel} (${student.fase}, Kurikulum Merdeka) supaya langkahnya nyambung sama ajaran guru di kelas.`,
+      },
+      {
+        stepNumber: 3,
+        title: 'Aktifin AI beneran biar langsung beres',
+        explanation:
+          'Deploy ke Cloudflare Workers lewat 1-klik atau pasang CLOUDFLARE_ACCOUNT_ID & CLOUDFLARE_API_TOKEN di environment supaya kakak tutor AI langsung ngitung jawabannya.',
+      },
+    ],
+    tutorTip: 'Biar makin jago, biasain tulis "Diketahui → Ditanya → Jawab" — simpel tapi ampuh banget pas ujian!',
+  };
+}
+
+export interface SolveHomeworkInput {
+  student: StudentProfile;
+  subject: string;
+  questionText: string;
+  imageDataUrl?: string | null;
+}
+
+export interface SolveHomeworkOutput {
+  answer: HomeworkAnswer;
+  modelUsed: string;
+  isDemo: boolean;
+}
+
+export async function solveHomeworkWithCloudflareAI(
+  env: CloudflareAIEnv,
+  input: SolveHomeworkInput
+): Promise<SolveHomeworkOutput> {
+  const mode = getCloudflareAIMode(env);
+  const textModel = env.CLOUDFLARE_TEXT_MODEL?.trim() || DEFAULT_TEXT_MODEL;
+  const visionModel = env.CLOUDFLARE_VISION_MODEL?.trim() || DEFAULT_VISION_MODEL;
+  const hasImage = Boolean(input.imageDataUrl);
+  const model = hasImage ? visionModel : textModel;
+
+  if (mode === 'demo-preview') {
+    return {
+      answer: buildDemoFallbackAnswer(input.student, input.subject, input.questionText, hasImage),
+      modelUsed: 'demo-preview',
+      isDemo: true,
+    };
+  }
+
+  const systemPrompt = buildSystemPrompt(input.student, input.subject);
+
+  const userContent: string | Array<Record<string, unknown>> = hasImage
+    ? [
+        {
+          type: 'text',
+          text: input.questionText.trim()
+            ? `Bacalah soal pada foto ini dengan teliti lalu selesaikan dengan bahasa anak muda yang ringan. Catatan tambahan siswa: ${input.questionText.trim()}`
+            : 'Bacalah soal pada foto ini dengan teliti (jangan mengarang soal lain), lalu jelaskan langkah demi langkah dengan bahasa santai dan gampang dipahami.',
+        },
+        {
+          type: 'image_url',
+          image_url: { url: input.imageDataUrl },
+        },
+      ]
+    : `Bantuin dong jelasin soal ${input.subject} ini langkah demi langkah pakai bahasa yang ringan & gampang nyantol:\n\n${input.questionText.trim()}`;
+
+  const rawText = await runCloudflareChat(env, model, [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userContent },
+  ]);
+
+  return {
+    answer: normalizeAnswer(rawText, input.subject, input.questionText.trim()),
+    modelUsed: model,
+    isDemo: false,
+  };
+}
+
+export async function answerFollowUpWithCloudflareAI(
+  env: CloudflareAIEnv,
+  params: {
+    student: StudentProfile;
+    subject: string;
+    detectedQuestion: string;
+    shortAnswer: string;
+    history: FollowUpEntry[];
+    question: string;
+  }
+): Promise<{ answer: string; modelUsed: string; isDemo: boolean }> {
+  const mode = getCloudflareAIMode(env);
+  const textModel = env.CLOUDFLARE_TEXT_MODEL?.trim() || DEFAULT_TEXT_MODEL;
+
+  if (mode === 'demo-preview') {
+    return {
+      answer:
+        'Mode Pratinjau lagi nyala nih! Begitu Cloudflare Workers AI aktif, aku bisa langsung jelasin ulang bagian yang bikin bingung pakai bahasa santai.',
+      modelUsed: 'demo-preview',
+      isDemo: true,
+    };
+  }
+
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    {
+      role: 'system',
+      content: `Kamu adalah kakak tutor yang asik dan sabar untuk ${params.student.name} (${params.student.gradeLabel}, ${params.student.fase}). Jawab pertanyaan lanjutan dengan bahasa Indonesia anak muda yang santai, ringan, suportif, nggak kaku, dan langsung bikin ngerti (maksimal 2-3 paragraf pendek). Konteks soal ${params.subject}: "${params.detectedQuestion}". Jawaban sebelumnya: "${params.shortAnswer}".`,
+    },
+  ];
+
+  for (const item of params.history.slice(-6)) {
+    messages.push({ role: 'user', content: item.question });
+    messages.push({ role: 'assistant', content: item.answer });
+  }
+  messages.push({ role: 'user', content: params.question });
+
+  const reply = await runCloudflareChat(env, textModel, messages);
+  return {
+    answer: reply.trim() || 'Waduh, agak kepotong dikit. Coba ulang pertanyaannya ya!',
+    modelUsed: textModel,
+    isDemo: false,
+  };
+}

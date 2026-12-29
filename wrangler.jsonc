@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pr-pintar",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+
+  // Built Vite SPA served via Cloudflare Workers Static Assets
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Auto-provisioned by the One-Click "Deploy to Cloudflare" button
+  // Leave database_id empty in template repos so Cloudflare creates & injects your D1 ID automatically.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pr-pintar-db",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Auto-provisioned R2 bucket for homework question photos
+  "r2_buckets": [
+    {
+      "binding": "IMAGES_BUCKET",
+      "bucket_name": "pr-pintar-images"
+    }
+  ],
+
+  // Native Cloudflare Workers AI binding (zero API key required!)
+  "ai": {
+    "binding": "AI"
+  },
+
+  "vars": {
+    "CLOUDFLARE_TEXT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "CLOUDFLARE_VISION_MODEL": "@cf/meta/llama-3.2-11b-vision-instruct"
+  }
+}

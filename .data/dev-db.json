@@ -1,0 +1,227 @@
+{
+  "students": [
+    {
+      "id": "std_d98035dd75ff1e09cf22e366",
+      "name": "Didi",
+      "gradeRaw": "8 SMP",
+      "stage": "SMP",
+      "fase": "Fase D",
+      "gradeLabel": "Kelas 8 SMP",
+      "smkMajor": "",
+      "subjects": [
+        {
+          "id": "matematika",
+          "name": "Matematika",
+          "shortLabel": "Matematika",
+          "sampleQuestion": "Tentukan nilai x dari persamaan 3x - 7 = 2x + 5, lalu jelaskan setiap langkahnya."
+        },
+        {
+          "id": "fisika",
+          "name": "Fisika",
+          "shortLabel": "Fisika",
+          "sampleQuestion": "Sebuah balok bermassa 5 kg ditarik gaya mendatar 20 N pada lantai licin selama 4 detik dari keadaan diam. Hitung percepatan dan kecepatan akhirnya."
+        },
+        {
+          "id": "biologi",
+          "name": "Biologi",
+          "shortLabel": "Biologi",
+          "sampleQuestion": "Jelaskan perbedaan utama pembelahan sel mitosis dan meiosis beserta contoh tempat terjadinya."
+        },
+        {
+          "id": "bindo",
+          "name": "Bahasa Indonesia",
+          "shortLabel": "B. Indonesia",
+          "sampleQuestion": "Sebutkan perbedaan kalimat fakta dan kalimat opini beserta masing-masing 1 contoh tentang lingkungan sekolah."
+        },
+        {
+          "id": "bing",
+          "name": "Bahasa Inggris",
+          "shortLabel": "B. Inggris",
+          "sampleQuestion": "Change this sentence into passive voice and explain the rule: \"The students clean the classroom every morning.\""
+        },
+        {
+          "id": "ips",
+          "name": "IPS",
+          "shortLabel": "IPS",
+          "sampleQuestion": "Apa pengaruh letak geografis Indonesia terhadap iklim dan keragaman budaya?"
+        },
+        {
+          "id": "informatika",
+          "name": "Informatika",
+          "shortLabel": "Informatika",
+          "sampleQuestion": "Jelaskan perbedaan algoritma perulangan for dan while disertai contoh sederhana."
+        },
+        {
+          "id": "ppkn",
+          "name": "Pendidikan Pancasila",
+          "shortLabel": "Pancasila",
+          "sampleQuestion": "Berikan 3 contoh penerapan nilai sila ke-2 Pancasila dalam kehidupan sehari-hari di sekolah."
+        }
+      ],
+      "sessionTokenHash": null,
+      "createdAt": "2026-12-29T13:59:54.072Z",
+      "updatedAt": "2026-12-29T13:59:54.776Z",
+      "coins": 10
+    },
+    {
+      "id": "std_546dcb5f9084124be1a6d25a",
+      "name": "Didi",
+      "gradeRaw": "11 SMK TKJ",
+      "stage": "SMK",
+      "fase": "Fase F",
+      "gradeLabel": "Kelas 11 SMK · TKJ / TJKT",
+      "smkMajor": "TKJ / TJKT",
+      "subjects": [
+        {
+          "id": "matematika",
+          "name": "Matematika",
+          "shortLabel": "Matematika",
+          "sampleQuestion": "Tentukan nilai x dari persamaan 3x - 7 = 2x + 5, lalu jelaskan setiap langkahnya."
+        },
+        {
+          "id": "produktif_smk",
+          "name": "Produktif SMK",
+          "shortLabel": "Produktif SMK",
+          "sampleQuestion": "Pada jaringan 192.168.10.0/26, tentukan subnet mask, jumlah host yang bisa dipakai, dan rentang IP validnya."
+        },
+        {
+          "id": "fisika",
+          "name": "Fisika",
+          "shortLabel": "Fisika",
+          "sampleQuestion": "Sebuah balok bermassa 5 kg ditarik gaya mendatar 20 N pada lantai licin selama 4 detik dari keadaan diam. Hitung percepatan dan kecepatan akhirnya."
+        },
+        {
+          "id": "informatika",
+          "name": "Informatika",
+          "shortLabel": "Informatika",
+          "sampleQuestion": "Jelaskan perbedaan algoritma perulangan for dan while disertai contoh sederhana."
+        },
+        {
+          "id": "bindo",
+          "name": "Bahasa Indonesia",
+          "shortLabel": "B. Indonesia",
+          "sampleQuestion": "Sebutkan perbedaan kalimat fakta dan kalimat opini beserta masing-masing 1 contoh tentang lingkungan sekolah."
+        },
+        {
+          "id": "bing",
+          "name": "Bahasa Inggris",
+          "shortLabel": "B. Inggris",
+          "sampleQuestion": "Change this sentence into passive voice and explain the rule: \"The students clean the classroom every morning.\""
+        },
+        {
+          "id": "ekonomi",
+          "name": "Ekonomi & Akuntansi",
+          "shortLabel": "Ekonomi",
+          "sampleQuestion": "Jika harga barang naik dari Rp10.000 menjadi Rp12.000 dan jumlah yang diminta turun dari 100 menjadi 80 unit, hitung elastisitas permintaannya."
+        },
+        {
+          "id": "ppkn",
+          "name": "Pendidikan Pancasila",
+          "shortLabel": "Pancasila",
+          "sampleQuestion": "Berikan 3 contoh penerapan nilai sila ke-2 Pancasila dalam kehidupan sehari-hari di sekolah."
+        }
+      ],
+      "sessionTokenHash": null,
+      "createdAt": "2026-12-29T14:00:21.660Z",
+      "updatedAt": "2026-12-29T14:00:22.740Z",
+      "coins": 10
+    },
+    {
+      "id": "std_8264d8b813fdd98055caad67",
+      "name": "Didi",
+      "gradeRaw": "8 SMP",
+      "stage": "SMP",
+      "fase": "Fase D",
+      "gradeLabel": "Kelas 8 SMP",
+      "smkMajor": "",
+      "subjects": [
+        {
+          "id": "matematika",
+          "name": "Matematika",
+          "shortLabel": "Matematika",
+          "sampleQuestion": "Tentukan nilai x dari persamaan 3x - 7 = 2x + 5, lalu jelaskan setiap langkahnya."
+        },
+        {
+          "id": "fisika",
+          "name": "Fisika",
+          "shortLabel": "Fisika",
+          "sampleQuestion": "Sebuah balok bermassa 5 kg ditarik gaya mendatar 20 N pada lantai licin selama 4 detik dari keadaan diam. Hitung percepatan dan kecepatan akhirnya."
+        },
+        {
+          "id": "biologi",
+          "name": "Biologi",
+          "shortLabel": "Biologi",
+          "sampleQuestion": "Jelaskan perbedaan utama pembelahan sel mitosis dan meiosis beserta contoh tempat terjadinya."
+        },
+        {
+          "id": "bindo",
+          "name": "Bahasa Indonesia",
+          "shortLabel": "B. Indonesia",
+          "sampleQuestion": "Sebutkan perbedaan kalimat fakta dan kalimat opini beserta masing-masing 1 contoh tentang lingkungan sekolah."
+        },
+        {
+          "id": "bing",
+          "name": "Bahasa Inggris",
+          "shortLabel": "B. Inggris",
+          "sampleQuestion": "Change this sentence into passive voice and explain the rule: \"The students clean the classroom every morning.\""
+        },
+        {
+          "id": "ips",
+          "name": "IPS",
+          "shortLabel": "IPS",
+          "sampleQuestion": "Apa pengaruh letak geografis Indonesia terhadap iklim dan keragaman budaya?"
+        },
+        {
+          "id": "informatika",
+          "name": "Informatika",
+          "shortLabel": "Informatika",
+          "sampleQuestion": "Jelaskan perbedaan algoritma perulangan for dan while disertai contoh sederhana."
+        },
+        {
+          "id": "ppkn",
+          "name": "Pendidikan Pancasila",
+          "shortLabel": "Pancasila",
+          "sampleQuestion": "Berikan 3 contoh penerapan nilai sila ke-2 Pancasila dalam kehidupan sehari-hari di sekolah."
+        }
+      ],
+      "coins": 68,
+      "sessionTokenHash": null,
+      "createdAt": "2026-12-29T14:13:56.920Z",
+      "updatedAt": "2026-12-29T14:13:57.839Z"
+    }
+  ],
+  "homework": [],
+  "coinTransactions": [
+    {
+      "id": "tx_d1a5b21c77c6017e5aea84d5",
+      "studentId": "std_8264d8b813fdd98055caad67",
+      "type": "welcome_bonus",
+      "amount": 10,
+      "balanceAfter": 10,
+      "description": "Bonus kenalan pertama (+10 Koin Gratis!)",
+      "createdAt": "2026-12-29T14:13:56.920Z"
+    },
+    {
+      "id": "tx_bf6e483e9604c4b0871e7d3c",
+      "studentId": "std_8264d8b813fdd98055caad67",
+      "type": "solve_spend",
+      "amount": -2,
+      "balanceAfter": 8,
+      "description": "Kerjain soal Matematika (-2 Koin)",
+      "createdAt": "2026-12-29T14:13:57.063Z"
+    },
+    {
+      "id": "tx_10fcab7292689556eaa2173d",
+      "studentId": "std_8264d8b813fdd98055caad67",
+      "type": "topup",
+      "amount": 60,
+      "balanceAfter": 68,
+      "description": "Beli Paket Rajin (+60 Koin)",
+      "packageId": "pack_rajin",
+      "paymentMethod": "qris",
+      "priceIdr": 12000,
+      "isSandbox": true,
+      "createdAt": "2026-12-29T14:13:57.489Z"
+    }
+  ]
+}

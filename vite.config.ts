@@ -14,11 +14,11 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'BantuPR.id - Scanner & Tutor Soal AI',
-          short_name: 'BantuPR.id',
-          description: 'Aplikasi PWA Scanner & Guru Privat AI untuk pelajar SD, SMP, SMA, dan SMK sesuai kurikulum Indonesia.',
+          name: 'PR Pintar - Teman Seru Beresin PR',
+          short_name: 'PR Pintar',
+          description: 'Teman belajar PR santai untuk pelajar SD, SMP, SMA, dan SMK sesuai Kurikulum Merdeka.',
           theme_color: '#2563EB',
-          background_color: '#F8FAFC',
+          background_color: '#F4F9FF',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
@@ -45,7 +45,8 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

@@ -1,0 +1,111 @@
+export type EducationStage = 'SD' | 'SMP' | 'SMA' | 'SMK';
+
+export type HomeworkInputMode = 'camera' | 'upload' | 'text';
+
+export type PaymentMethodId = 'qris' | 'gopay' | 'dana' | 'ovo' | 'va';
+
+export type CoinTransactionType = 'welcome_bonus' | 'solve_spend' | 'topup' | 'refund';
+
+export interface SubjectOption {
+  id: string;
+  name: string;
+  shortLabel: string;
+  sampleQuestion: string;
+}
+
+export interface StudentProfile {
+  id: string;
+  name: string;
+  gradeRaw: string;
+  stage: EducationStage;
+  fase: string;
+  gradeLabel: string;
+  smkMajor?: string;
+  subjects: SubjectOption[];
+  coins: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CoinPackage {
+  id: string;
+  name: string;
+  tagline: string;
+  coins: number;
+  priceIdr: number;
+  bonusLabel?: string;
+  featured?: boolean;
+}
+
+export interface CoinTransaction {
+  id: string;
+  studentId: string;
+  type: CoinTransactionType;
+  amount: number;
+  balanceAfter: number;
+  description: string;
+  packageId?: string | null;
+  paymentMethod?: PaymentMethodId | null;
+  priceIdr?: number | null;
+  isSandbox?: boolean;
+  createdAt: string;
+}
+
+export interface SolutionStep {
+  stepNumber: number;
+  title: string;
+  explanation: string;
+}
+
+export interface PracticeQuestion {
+  question: string;
+  options: string[];
+  correctAnswer: string;
+  explanation: string;
+}
+
+export interface HomeworkAnswer {
+  detectedQuestion: string;
+  subject: string;
+  shortAnswer: string;
+  conceptSummary: string;
+  formulas: string[];
+  steps: SolutionStep[];
+  tutorTip: string;
+  practice?: PracticeQuestion;
+}
+
+export interface FollowUpEntry {
+  question: string;
+  answer: string;
+  createdAt: string;
+}
+
+export interface HomeworkSession {
+  id: string;
+  studentId: string;
+  subject: string;
+  inputMode: HomeworkInputMode;
+  questionText: string;
+  imageUrl?: string | null;
+  imageKey?: string | null;
+  imageMime?: string | null;
+  status: 'processing' | 'done' | 'error';
+  answer?: HomeworkAnswer | null;
+  followUps: FollowUpEntry[];
+  modelUsed?: string | null;
+  coinsSpent: number;
+  isDemo: boolean;
+  errorMessage?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppHealth {
+  ok: boolean;
+  runtime: 'cloudflare-worker' | 'node-preview';
+  database: 'd1' | 'local-sqlite-store';
+  storage: 'r2' | 'local-disk';
+  aiConfigured: boolean;
+  aiMode: 'binding' | 'rest' | 'demo-preview';
+}

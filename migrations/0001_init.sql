@@ -1,0 +1,65 @@
+-- PR Pintar — Cloudflare D1 SQLite Schema (Fresh Install)
+-- Apply locally: npx wrangler d1 migrations apply pr-pintar-db --local
+-- Apply remote:  npx wrangler d1 migrations apply pr-pintar-db --remote
+
+CREATE TABLE IF NOT EXISTS students (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  grade_raw TEXT NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('SD', 'SMP', 'SMA', 'SMK')),
+  fase TEXT NOT NULL,
+  grade_label TEXT NOT NULL,
+  smk_major TEXT DEFAULT '',
+  subjects_json TEXT NOT NULL,
+  coins INTEGER NOT NULL DEFAULT 10 CHECK (coins >= 0),
+  session_token_hash TEXT UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_students_session_hash
+  ON students (session_token_hash);
+
+CREATE TABLE IF NOT EXISTS homework_sessions (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  input_mode TEXT NOT NULL CHECK (input_mode IN ('camera', 'upload', 'text')),
+  question_text TEXT NOT NULL DEFAULT '',
+  image_key TEXT,
+  image_mime TEXT,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'done', 'error')),
+  answer_json TEXT,
+  followups_json TEXT NOT NULL DEFAULT '[]',
+  model_used TEXT,
+  coins_spent INTEGER NOT NULL DEFAULT 0,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  error_message TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_homework_student_created
+  ON homework_sessions (student_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_homework_image_key
+  ON homework_sessions (image_key);
+
+CREATE TABLE IF NOT EXISTS coin_transactions (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund')),
+  amount INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  description TEXT NOT NULL,
+  package_id TEXT,
+  payment_method TEXT,
+  price_idr INTEGER,
+  is_sandbox INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_coin_tx_student_created
+  ON coin_transactions (student_id, created_at DESC);
