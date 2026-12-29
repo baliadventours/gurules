@@ -32,6 +32,34 @@ type ActiveView = 'work' | 'history' | 'coins';
 type WorkStep = 'compose' | 'processing' | 'result';
 
 const ONBOARDING_ILLUSTRATION = '/assets/aistudio/image_161cbfa6.png';
+const SESSION_TOKEN_STORAGE_KEY = 'pr_pintar_session_token';
+
+function getStoredSessionToken(): string | null {
+  try {
+    const val = window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    return val && /^[a-f0-9]{64}$/.test(val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredSessionToken(token: string | null | undefined): void {
+  try {
+    if (token && /^[a-f0-9]{64}$/.test(token)) {
+      window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    }
+  } catch {
+    // Ignore storage quota/private mode errors
+  }
+}
+
+function clearStoredSessionToken(): void {
+  try {
+    window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 class ApiError extends Error {
   status: number;
@@ -52,6 +80,7 @@ async function apiRequest<T>(
   const { timeoutMs = 25_000, ...fetchInit } = init ?? {};
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const bearerToken = getStoredSessionToken();
 
   let res: Response;
   try {
@@ -60,6 +89,7 @@ async function apiRequest<T>(
       ...fetchInit,
       signal: fetchInit.signal ?? controller.signal,
       headers: {
+        ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
         ...(fetchInit.body ? { 'Content-Type': 'application/json' } : {}),
         ...(fetchInit.headers ?? {}),
       },
@@ -166,6 +196,7 @@ export function App() {
   const [processingSeconds, setProcessingSeconds] = useState(0);
   const [solveError, setSolveError] = useState<string | null>(null);
   const [needsCoins, setNeedsCoins] = useState(false);
+  const [needsAuth, setNeedsAuth] = useState(false);
   const [openedFromHistory, setOpenedFromHistory] = useState(false);
 
   // History state
@@ -219,9 +250,13 @@ export function App() {
     async function restoreSession() {
       try {
         const data = await apiRequest<{ student: StudentProfile | null }>('/api/student/me');
-        if (active && data.student) {
-          setStudent(data.student);
-          setSelectedSubject(data.student.subjects[0] ?? null);
+        if (active) {
+          if (data.student) {
+            setStudent(data.student);
+            setSelectedSubject(data.student.subjects[0] ?? null);
+          } else {
+            clearStoredSessionToken();
+          }
         }
       } catch {
         // Show onboarding
@@ -250,10 +285,14 @@ export function App() {
     }
     setRegSubmitting(true);
     try {
-      const data = await apiRequest<{ student: StudentProfile }>('/api/student/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: regName.trim(), grade: regGrade.trim() }),
-      });
+      const data = await apiRequest<{ student: StudentProfile; sessionToken?: string }>(
+        '/api/student/register',
+        {
+          method: 'POST',
+          body: JSON.stringify({ name: regName.trim(), grade: regGrade.trim() }),
+        }
+      );
+      setStoredSessionToken(data.sessionToken);
       setStudent(data.student);
       setSelectedSubject(data.student.subjects[0] ?? null);
       setActiveView('work');
@@ -261,6 +300,8 @@ export function App() {
       setQuestionText('');
       setImageDataUrl(null);
       setCurrentSession(null);
+      setNeedsAuth(false);
+      setSolveError(null);
     } catch (err) {
       setRegError(err instanceof Error ? err.message : 'Gagal menyimpan profil kamu.');
     } finally {
@@ -283,6 +324,7 @@ export function App() {
 
   const handleLogout = async () => {
     await apiRequest('/api/student/logout', { method: 'POST' }).catch(() => {});
+    clearStoredSessionToken();
     setStudent(null);
     setRegName('');
     setRegGrade('');
@@ -294,6 +336,8 @@ export function App() {
     setCurrentSession(null);
     setHistorySessions([]);
     setCoinTx([]);
+    setNeedsAuth(false);
+    setSolveError(null);
     setOpenedFromHistory(false);
   };
 
@@ -397,6 +441,7 @@ export function App() {
     setInputError(null);
     setSolveError(null);
     setNeedsCoins(false);
+    setNeedsAuth(false);
 
     const trimmedText = questionText.trim();
     if (!trimmedText && !imageDataUrl) {
@@ -459,6 +504,10 @@ export function App() {
         }
         if (err.code === 'INSUFFICIENT_COINS' || err.status === 402) {
           setNeedsCoins(true);
+        }
+        if (err.status === 401) {
+          clearStoredSessionToken();
+          setNeedsAuth(true);
         }
       }
       setSolveError(
@@ -819,7 +868,20 @@ export function App() {
                 role="alert"
               >
                 <span>{solveError}</span>
-                {needsCoins && (
+                {needsAuth ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearStoredSessionToken();
+                      setStudent(null);
+                      setNeedsAuth(false);
+                      setSolveError(null);
+                    }}
+                    className="playful-press inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-1 text-xs font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+                  >
+                    Daftar Ulang
+                  </button>
+                ) : needsCoins ? (
                   <button
                     type="button"
                     onClick={openCoinsTab}
@@ -828,7 +890,7 @@ export function App() {
                     <Coins className="h-3.5 w-3.5" />
                     Isi Koin
                   </button>
-                )}
+                ) : null}
               </div>
             )}
 

@@ -532,8 +532,8 @@ export default {
           updatedAt: now,
         };
 
-        return jsonResponse({ student }, 201, {
-          'Set-Cookie': buildSessionCookie(token, isHttpsRequest(request)),
+        return jsonResponse({ student, sessionToken: token }, 201, {
+          'Set-Cookie': buildSessionCookie(token, isHttpsRequest(request), 'lax'),
         });
       }
 
@@ -607,7 +607,7 @@ export default {
             .run();
         }
         return jsonResponse({ ok: true }, 200, {
-          'Set-Cookie': buildClearSessionCookie(isHttpsRequest(request)),
+          'Set-Cookie': buildClearSessionCookie(isHttpsRequest(request), 'lax'),
         });
       }
 

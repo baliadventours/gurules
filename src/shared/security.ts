@@ -63,17 +63,30 @@ export function extractSessionToken(requestHeaders: {
   return null;
 }
 
-export function buildSessionCookie(token: string, isHttps: boolean): string {
+export function buildSessionCookie(
+  token: string,
+  isHttps: boolean,
+  sameSite: 'lax' | 'none' = 'none'
+): string {
   const maxAge = 60 * 60 * 24 * 30; // 30 days
-  if (isHttps) {
+  if (isHttps && sameSite === 'none') {
     return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${maxAge}`;
+  }
+  if (isHttps) {
+    return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
   }
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-export function buildClearSessionCookie(isHttps: boolean): string {
-  if (isHttps) {
+export function buildClearSessionCookie(
+  isHttps: boolean,
+  sameSite: 'lax' | 'none' = 'none'
+): string {
+  if (isHttps && sameSite === 'none') {
     return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`;
+  }
+  if (isHttps) {
+    return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
   }
   return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }

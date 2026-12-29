@@ -291,8 +291,8 @@ app.post('/api/student/register', async (req: Request, res: Response) => {
     });
     saveDb(db);
 
-    res.setHeader('Set-Cookie', buildSessionCookie(token, isHttpsReq(req)));
-    res.status(201).json({ student: toPublicStudent(stored) });
+    res.setHeader('Set-Cookie', buildSessionCookie(token, isHttpsReq(req), 'none'));
+    res.status(201).json({ student: toPublicStudent(stored), sessionToken: token });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mendaftar.' });
   }
