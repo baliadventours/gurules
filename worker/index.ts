@@ -80,6 +80,7 @@ import type {
   AdRewardStatus,
   AdminAccountPublic,
   AdminAuthStatus,
+  AdminHomeworkSummary,
   AdminInvoiceRecord,
   AdminMemberRecord,
   AdminOverviewStats,
@@ -569,7 +570,9 @@ function mapAdminRow(row: AdminAccountRow, source: 'db' | 'env' = 'db'): AdminAc
     id: row.id,
     email: row.email,
     name: row.name,
+    role: row.role === 'admin' ? 'admin' : 'superadmin',
     source,
+    lastLoginAt: row.last_login_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -2924,7 +2927,7 @@ async function handleApiRequest(
         const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
 
         const { results } = await env.DB.prepare(
-          `SELECT s.id, s.name, s.whatsapp, s.grade_label, s.stage, s.fase, s.coins, s.free_coins, s.paid_coins, s.created_at, s.updated_at,
+          `SELECT s.id, s.name, s.whatsapp, s.grade_raw, s.grade_label, s.stage, s.fase, s.coins, s.free_coins, s.paid_coins, s.created_at, s.updated_at,
                   (SELECT COUNT(*) FROM homework_sessions h WHERE h.student_id = s.id) AS homework_count,
                   (SELECT COUNT(*) FROM payment_orders p WHERE p.student_id = s.id AND p.status = 'paid') AS paid_orders_count,
                   (SELECT COALESCE(SUM(amount_idr), 0) FROM payment_orders p WHERE p.student_id = s.id AND p.status = 'paid') AS total_spent_idr
@@ -2938,6 +2941,7 @@ async function handleApiRequest(
             id: string;
             name: string;
             whatsapp: string | null;
+            grade_raw: string;
             grade_label: string;
             stage: 'SD' | 'SMP' | 'SMA' | 'SMK';
             fase: string;
@@ -2955,6 +2959,7 @@ async function handleApiRequest(
           id: r.id,
           name: r.name,
           whatsapp: r.whatsapp || null,
+          gradeRaw: r.grade_raw,
           gradeLabel: r.grade_label,
           stage: r.stage,
           fase: r.fase,
@@ -2972,43 +2977,338 @@ async function handleApiRequest(
         return jsonResponse({ items, total: items.length });
       }
 
-      // GET /api/admin/members/:id
+      // POST /api/admin/members (Create new customer/student)
+      if (pathname === '/api/admin/members' && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const name = sanitizeText(body.name, 60);
+        const gradeRaw = sanitizeText(body.grade, 60);
+        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        const password = typeof body.password === 'string' ? body.password : '';
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const freeCoins = clampInt(
+          body.freeCoins,
+          0,
+          100_000,
+          body.freeCoins === undefined ? runtime.welcomeBonusCoins : 0
+        );
+        const paidCoins = clampInt(body.paidCoins, 0, 100_000, 0);
+        const totalCoins = freeCoins + paidCoins;
+
+        if (name.length < 2) {
+          return jsonResponse({ error: 'Nama pelanggan minimal 2 karakter.' }, 400);
+        }
+        if (gradeRaw.length < 1) {
+          return jsonResponse({ error: 'Pilih kelas / jenjang pelanggan terlebih dahulu.' }, 400);
+        }
+        if (!whatsapp) {
+          return jsonResponse({ error: 'Nomor WhatsApp tidak valid. Contoh: 081234567890' }, 400);
+        }
+        if (password.length < 6 || password.length > 100) {
+          return jsonResponse({ error: 'Kata sandi minimal 6 karakter.' }, 400);
+        }
+
+        const existingWa = await env.DB.prepare('SELECT id FROM students WHERE whatsapp = ? LIMIT 1')
+          .bind(whatsapp)
+          .first<{ id: string }>();
+        if (existingWa) {
+          return jsonResponse({ error: 'Nomor WhatsApp ini sudah terdaftar pada pelanggan lain.' }, 409);
+        }
+
+        const curriculum = resolveCurriculum(gradeRaw);
+        const { hash, salt } = await hashPassword(password);
+        const id = randomId('std');
+        const now = new Date().toISOString();
+
+        await env.DB.prepare(
+          `INSERT INTO students (
+            id, name, whatsapp, password_hash, password_salt, grade_raw, stage, fase,
+            grade_label, smk_major, subjects_json, coins, free_coins, paid_coins,
+            session_token_hash, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+        )
+          .bind(
+            id,
+            name,
+            whatsapp,
+            hash,
+            salt,
+            gradeRaw,
+            curriculum.stage,
+            curriculum.fase,
+            curriculum.gradeLabel,
+            curriculum.smkMajor,
+            JSON.stringify(curriculum.subjects),
+            totalCoins,
+            freeCoins,
+            paidCoins,
+            now,
+            now
+          )
+          .run();
+
+        if (totalCoins > 0) {
+          await insertCoinTx(env.DB, {
+            studentId: id,
+            type: 'admin_adjust',
+            amount: totalCoins,
+            balanceAfter: totalCoins,
+            description: `Saldo awal pendaftaran oleh Admin (${paidCoins} Beli · ${freeCoins} Gratis)`,
+            createdAt: now,
+          });
+        }
+
+        const member: AdminMemberRecord = {
+          id,
+          name,
+          whatsapp,
+          gradeRaw,
+          gradeLabel: curriculum.gradeLabel,
+          stage: curriculum.stage,
+          fase: curriculum.fase,
+          coins: totalCoins,
+          freeCoins,
+          paidCoins,
+          isAdFree: paidCoins > 0,
+          homeworkCount: 0,
+          paidOrderCount: 0,
+          totalSpentIdr: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        return jsonResponse({ member }, 201);
+      }
+
+      // GET / PUT / DELETE /api/admin/members/:id
       const adminMemberMatch = pathname.match(/^\/api\/admin\/members\/([^/]+)$/);
-      if (adminMemberMatch && method === 'GET') {
+      if (adminMemberMatch) {
         const admin = await getAuthenticatedAdmin(request, env);
         if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
         const memberId = decodeURIComponent(adminMemberMatch[1]);
-        const studentRow = await env.DB.prepare(
-          'SELECT id, name, whatsapp, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, free_coins, paid_coins, created_at, updated_at FROM students WHERE id = ? LIMIT 1'
-        )
-          .bind(memberId)
-          .first<StudentRow>();
-        if (!studentRow) return jsonResponse({ error: 'Member tidak ditemukan.' }, 404);
 
-        const { results: txRows } = await env.DB.prepare(
-          'SELECT id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at FROM coin_transactions WHERE student_id = ? ORDER BY created_at DESC LIMIT 40'
-        )
-          .bind(memberId)
-          .all<CoinTxRow>();
+        if (method === 'GET') {
+          const studentRow = await env.DB.prepare(
+            'SELECT id, name, whatsapp, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, free_coins, paid_coins, created_at, updated_at FROM students WHERE id = ? LIMIT 1'
+          )
+            .bind(memberId)
+            .first<StudentRow>();
+          if (!studentRow) return jsonResponse({ error: 'Member tidak ditemukan.' }, 404);
 
-        const { results: orderRows } = await env.DB.prepare(
-          'SELECT * FROM payment_orders WHERE student_id = ? ORDER BY created_at DESC LIMIT 30'
-        )
-          .bind(memberId)
-          .all<PaymentOrderRow>();
+          const { results: txRows } = await env.DB.prepare(
+            'SELECT id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at FROM coin_transactions WHERE student_id = ? ORDER BY created_at DESC LIMIT 40'
+          )
+            .bind(memberId)
+            .all<CoinTxRow>();
 
-        const hwCountRow = await env.DB.prepare(
-          'SELECT COUNT(*) AS cnt FROM homework_sessions WHERE student_id = ?'
-        )
-          .bind(memberId)
-          .first<{ cnt: number }>();
+          const { results: orderRows } = await env.DB.prepare(
+            'SELECT * FROM payment_orders WHERE student_id = ? ORDER BY created_at DESC LIMIT 30'
+          )
+            .bind(memberId)
+            .all<PaymentOrderRow>();
 
-        return jsonResponse({
-          member: mapStudentRow(studentRow),
-          homeworkCount: hwCountRow?.cnt ?? 0,
-          transactions: txRows.map(mapCoinTxRow),
-          invoices: orderRows.map(mapPaymentOrderRow),
-        });
+          const { results: hwRows } = await env.DB.prepare(
+            'SELECT id, student_id, subject, input_mode, question_text, status, coins_spent, created_at FROM homework_sessions WHERE student_id = ? ORDER BY created_at DESC LIMIT 30'
+          )
+            .bind(memberId)
+            .all<{
+              id: string;
+              student_id: string;
+              subject: string;
+              input_mode: HomeworkInputMode;
+              question_text: string;
+              status: 'processing' | 'done' | 'error';
+              coins_spent: number;
+              created_at: string;
+            }>();
+
+          const hwCountRow = await env.DB.prepare(
+            'SELECT COUNT(*) AS cnt FROM homework_sessions WHERE student_id = ?'
+          )
+            .bind(memberId)
+            .first<{ cnt: number }>();
+
+          const homework: AdminHomeworkSummary[] = hwRows.map((h) => ({
+            id: h.id,
+            studentId: h.student_id,
+            subject: h.subject,
+            inputMode: h.input_mode,
+            questionText: h.question_text,
+            status: h.status,
+            coinsSpent: h.coins_spent ?? 0,
+            createdAt: h.created_at,
+          }));
+
+          return jsonResponse({
+            member: mapStudentRow(studentRow),
+            homeworkCount: hwCountRow?.cnt ?? 0,
+            homework,
+            transactions: txRows.map(mapCoinTxRow),
+            invoices: orderRows.map(mapPaymentOrderRow),
+          });
+        }
+
+        if (method === 'PUT' || method === 'PATCH') {
+          const existing = await env.DB.prepare(
+            'SELECT id, name, whatsapp, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, free_coins, paid_coins, created_at, updated_at FROM students WHERE id = ? LIMIT 1'
+          )
+            .bind(memberId)
+            .first<StudentRow>();
+          if (!existing) return jsonResponse({ error: 'Pelanggan tidak ditemukan.' }, 404);
+
+          const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+          const name = sanitizeText(body.name ?? existing.name, 60);
+          const gradeRaw = sanitizeText(body.grade ?? existing.grade_raw, 60);
+          if (name.length < 2) {
+            return jsonResponse({ error: 'Nama pelanggan minimal 2 karakter.' }, 400);
+          }
+          if (gradeRaw.length < 1) {
+            return jsonResponse({ error: 'Kelas pelanggan tidak boleh kosong.' }, 400);
+          }
+
+          let nextWhatsapp: string | null = existing.whatsapp ?? null;
+          if (body.whatsapp !== undefined) {
+            const rawWa = typeof body.whatsapp === 'string' ? body.whatsapp.trim() : '';
+            if (!rawWa) {
+              nextWhatsapp = null;
+            } else {
+              const normalized = normalizeWhatsApp(rawWa);
+              if (!normalized) {
+                return jsonResponse(
+                  { error: 'Nomor WhatsApp tidak valid. Contoh: 081234567890' },
+                  400
+                );
+              }
+              const conflict = await env.DB.prepare(
+                'SELECT id FROM students WHERE whatsapp = ? AND id != ? LIMIT 1'
+              )
+                .bind(normalized, memberId)
+                .first<{ id: string }>();
+              if (conflict) {
+                return jsonResponse(
+                  { error: 'Nomor WhatsApp sudah dipakai oleh pelanggan lain.' },
+                  409
+                );
+              }
+              nextWhatsapp = normalized;
+            }
+          }
+
+          const curriculum = resolveCurriculum(gradeRaw);
+          const now = new Date().toISOString();
+
+          await env.DB.prepare(
+            `UPDATE students
+             SET name = ?, whatsapp = ?, grade_raw = ?, stage = ?, fase = ?, grade_label = ?, smk_major = ?, subjects_json = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(
+              name,
+              nextWhatsapp,
+              gradeRaw,
+              curriculum.stage,
+              curriculum.fase,
+              curriculum.gradeLabel,
+              curriculum.smkMajor,
+              JSON.stringify(curriculum.subjects),
+              now,
+              memberId
+            )
+            .run();
+
+          return jsonResponse({
+            member: mapStudentRow({
+              ...existing,
+              name,
+              whatsapp: nextWhatsapp,
+              grade_raw: gradeRaw,
+              stage: curriculum.stage,
+              fase: curriculum.fase,
+              grade_label: curriculum.gradeLabel,
+              smk_major: curriculum.smkMajor,
+              subjects_json: JSON.stringify(curriculum.subjects),
+              updated_at: now,
+            }),
+          });
+        }
+
+        if (method === 'DELETE') {
+          const existing = await env.DB.prepare('SELECT id FROM students WHERE id = ? LIMIT 1')
+            .bind(memberId)
+            .first<{ id: string }>();
+          if (!existing) return jsonResponse({ error: 'Pelanggan tidak ditemukan.' }, 404);
+
+          const { results: hwImages } = await env.DB.prepare(
+            'SELECT image_key FROM homework_sessions WHERE student_id = ? AND image_key IS NOT NULL'
+          )
+            .bind(memberId)
+            .all<{ image_key: string }>();
+
+          if (env.IMAGES_BUCKET) {
+            for (const row of hwImages) {
+              if (row.image_key && isValidImageKey(row.image_key)) {
+                await env.IMAGES_BUCKET.delete(row.image_key).catch(() => {});
+              }
+            }
+          }
+
+          await env.DB.prepare('DELETE FROM homework_images WHERE student_id = ?')
+            .bind(memberId)
+            .run()
+            .catch(() => {});
+          await env.DB.prepare('DELETE FROM homework_sessions WHERE student_id = ?')
+            .bind(memberId)
+            .run()
+            .catch(() => {});
+          await env.DB.prepare('DELETE FROM coin_transactions WHERE student_id = ?')
+            .bind(memberId)
+            .run()
+            .catch(() => {});
+          await env.DB.prepare('DELETE FROM payment_orders WHERE student_id = ?')
+            .bind(memberId)
+            .run()
+            .catch(() => {});
+          await env.DB.prepare('DELETE FROM ad_reward_sessions WHERE student_id = ?')
+            .bind(memberId)
+            .run()
+            .catch(() => {});
+          await ensurePasswordResetTable(env.DB);
+          await env.DB.prepare('DELETE FROM password_reset_codes WHERE student_id = ?')
+            .bind(memberId)
+            .run()
+            .catch(() => {});
+          await env.DB.prepare('DELETE FROM students WHERE id = ?').bind(memberId).run();
+
+          return jsonResponse({ ok: true });
+        }
+      }
+
+      // DELETE /api/admin/homework/:id (Admin delete homework session & photo)
+      const adminHwMatch = pathname.match(/^\/api\/admin\/homework\/([^/]+)$/);
+      if (adminHwMatch && method === 'DELETE') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const hwId = decodeURIComponent(adminHwMatch[1]);
+        const row = await env.DB.prepare(
+          'SELECT id, student_id, image_key FROM homework_sessions WHERE id = ? LIMIT 1'
+        )
+          .bind(hwId)
+          .first<{ id: string; student_id: string; image_key: string | null }>();
+        if (!row) return jsonResponse({ error: 'Riwayat PR tidak ditemukan.' }, 404);
+
+        if (row.image_key && isValidImageKey(row.image_key)) {
+          if (env.IMAGES_BUCKET) {
+            await env.IMAGES_BUCKET.delete(row.image_key).catch(() => {});
+          }
+          await env.DB.prepare('DELETE FROM homework_images WHERE image_key = ?')
+            .bind(row.image_key)
+            .run()
+            .catch(() => {});
+        }
+        await env.DB.prepare('DELETE FROM homework_sessions WHERE id = ?').bind(hwId).run();
+        return jsonResponse({ ok: true });
       }
 
       // POST /api/admin/members/:id/coins
@@ -3020,7 +3320,7 @@ async function handleApiRequest(
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const delta = Math.round(Number(body.delta));
         const bucket = body.bucket === 'paid' ? 'paid' : 'free';
-        const note = sanitizeText(body.note, 140) || 'Penyesuaian oleh Admin';
+        const note = sanitizeText(body.note ?? body.reason, 140) || 'Penyesuaian oleh Admin';
 
         if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 50_000) {
           return jsonResponse({ error: 'Jumlah penyesuaian koin harus antara -50.000 s/d +50.000 (tidak boleh 0).' }, 400);
@@ -3148,6 +3448,231 @@ async function handleApiRequest(
         }));
 
         return jsonResponse({ items, total: items.length });
+      }
+
+      // POST /api/admin/invoices (Create manual invoice)
+      if (pathname === '/api/admin/invoices' && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const studentId = sanitizeText(body.studentId, 80);
+        const packageId = sanitizeText(body.packageId, 40) || 'manual';
+        const packageName = sanitizeText(body.packageName, 80);
+        const coins = clampInt(body.coins, 1, 100_000, 0);
+        const amountIdr = clampInt(body.amountIdr, 1000, 100_000_000, 0);
+        const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
+        const statusRaw = sanitizeText(body.status, 20) || 'pending';
+        const externalRef = sanitizeText(body.externalRef, 120) || null;
+
+        if (!studentId) {
+          return jsonResponse({ error: 'Pilih pelanggan untuk invoice ini.' }, 400);
+        }
+        if (packageName.length < 2) {
+          return jsonResponse({ error: 'Nama paket minimal 2 karakter.' }, 400);
+        }
+        if (coins < 1) {
+          return jsonResponse({ error: 'Jumlah koin minimal 1.' }, 400);
+        }
+        if (amountIdr < 1000) {
+          return jsonResponse({ error: 'Nominal pembayaran minimal Rp 1.000.' }, 400);
+        }
+        if (!isValidPaymentMethod(paymentMethodRaw)) {
+          return jsonResponse({ error: 'Metode pembayaran tidak valid.' }, 400);
+        }
+        if (
+          statusRaw !== 'pending' &&
+          statusRaw !== 'paid' &&
+          statusRaw !== 'expired' &&
+          statusRaw !== 'failed'
+        ) {
+          return jsonResponse({ error: 'Status invoice tidak valid.' }, 400);
+        }
+
+        const student = await env.DB.prepare(
+          'SELECT id, name, whatsapp, grade_label FROM students WHERE id = ? LIMIT 1'
+        )
+          .bind(studentId)
+          .first<{ id: string; name: string; whatsapp: string | null; grade_label: string }>();
+        if (!student) {
+          return jsonResponse({ error: 'Pelanggan tidak ditemukan.' }, 404);
+        }
+
+        const orderId = randomId('ord');
+        const partnerRef = `GL-ADM-${Date.now()}-${orderId.slice(-5).toUpperCase()}`;
+        const now = new Date().toISOString();
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        const initialStatus: PaymentOrderStatus = statusRaw === 'paid' ? 'pending' : statusRaw;
+
+        await env.DB.prepare(
+          `INSERT INTO payment_orders (
+            id, partner_ref, external_ref, student_id, package_id, package_name,
+            coins, amount_idr, payment_method, provider, status,
+            is_sandbox, expires_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, 0, ?, ?, ?)`
+        )
+          .bind(
+            orderId,
+            partnerRef,
+            externalRef || partnerRef,
+            student.id,
+            packageId,
+            packageName,
+            coins,
+            amountIdr,
+            paymentMethodRaw,
+            initialStatus,
+            expiresAt,
+            now,
+            now
+          )
+          .run();
+
+        let credited = false;
+        const createdRow = await env.DB.prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1')
+          .bind(orderId)
+          .first<PaymentOrderRow>();
+        if (statusRaw === 'paid' && createdRow) {
+          const settled = await settleOrderAsPaid(env.DB, createdRow);
+          credited = settled.settled;
+        }
+        const finalRow = await env.DB.prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1')
+          .bind(orderId)
+          .first<PaymentOrderRow>();
+
+        const order: AdminInvoiceRecord | null = finalRow
+          ? {
+              ...mapPaymentOrderRow(finalRow),
+              studentName: student.name,
+              studentWhatsApp: student.whatsapp || null,
+              studentGradeLabel: student.grade_label || '-',
+            }
+          : null;
+
+        return jsonResponse({ order, credited }, 201);
+      }
+
+      // PUT / DELETE /api/admin/invoices/:id
+      const adminInvoiceItemMatch = pathname.match(/^\/api\/admin\/invoices\/([^/]+)$/);
+      if (adminInvoiceItemMatch) {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const orderId = decodeURIComponent(adminInvoiceItemMatch[1]);
+
+        if (method === 'PUT' || method === 'PATCH') {
+          const existing = await env.DB.prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1')
+            .bind(orderId)
+            .first<PaymentOrderRow>();
+          if (!existing) return jsonResponse({ error: 'Invoice tidak ditemukan.' }, 404);
+
+          const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+          const packageName = sanitizeText(body.packageName ?? existing.package_name, 80);
+          const coins = clampInt(body.coins, 1, 100_000, existing.coins);
+          const amountIdr = clampInt(body.amountIdr, 1000, 100_000_000, existing.amount_idr);
+          const paymentMethodRaw = sanitizeText(
+            body.paymentMethod ?? existing.payment_method,
+            20
+          );
+          const targetStatus = sanitizeText(body.status ?? existing.status, 20);
+          const externalRef =
+            body.externalRef !== undefined
+              ? sanitizeText(body.externalRef, 120) || null
+              : existing.external_ref;
+
+          if (packageName.length < 2) {
+            return jsonResponse({ error: 'Nama paket minimal 2 karakter.' }, 400);
+          }
+          if (!isValidPaymentMethod(paymentMethodRaw)) {
+            return jsonResponse({ error: 'Metode pembayaran tidak valid.' }, 400);
+          }
+          if (
+            targetStatus !== 'pending' &&
+            targetStatus !== 'paid' &&
+            targetStatus !== 'expired' &&
+            targetStatus !== 'failed'
+          ) {
+            return jsonResponse({ error: 'Status invoice tidak valid.' }, 400);
+          }
+
+          const now = new Date().toISOString();
+          let credited = false;
+
+          if (existing.status === 'paid' && targetStatus !== 'paid') {
+            return jsonResponse(
+              { error: 'Status invoice yang sudah lunas tidak dapat dikembalikan ke belum lunas.' },
+              400
+            );
+          }
+
+          const nextCoins = existing.status === 'paid' ? existing.coins : coins;
+          await env.DB.prepare(
+            `UPDATE payment_orders
+             SET package_name = ?, coins = ?, amount_idr = ?, payment_method = ?, external_ref = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(packageName, nextCoins, amountIdr, paymentMethodRaw, externalRef, now, orderId)
+            .run();
+
+          if (existing.status !== 'paid' && targetStatus === 'paid') {
+            if (existing.status !== 'pending') {
+              await env.DB.prepare(
+                "UPDATE payment_orders SET status = 'pending' WHERE id = ? AND status != 'paid'"
+              )
+                .bind(orderId)
+                .run();
+            }
+            const refreshedForSettle = await env.DB.prepare(
+              'SELECT * FROM payment_orders WHERE id = ? LIMIT 1'
+            )
+              .bind(orderId)
+              .first<PaymentOrderRow>();
+            if (refreshedForSettle) {
+              const settled = await settleOrderAsPaid(env.DB, {
+                ...refreshedForSettle,
+                status: 'pending',
+              });
+              credited = settled.settled;
+            }
+          } else if (existing.status !== targetStatus) {
+            await env.DB.prepare('UPDATE payment_orders SET status = ?, updated_at = ? WHERE id = ?')
+              .bind(targetStatus, now, orderId)
+              .run();
+          }
+
+          const finalRow = await env.DB.prepare(
+            `SELECT p.*, s.name AS student_name, s.whatsapp AS student_whatsapp, s.grade_label AS student_grade
+             FROM payment_orders p
+             LEFT JOIN students s ON s.id = p.student_id
+             WHERE p.id = ? LIMIT 1`
+          )
+            .bind(orderId)
+            .first<
+              PaymentOrderRow & {
+                student_name: string | null;
+                student_whatsapp: string | null;
+                student_grade: string | null;
+              }
+            >();
+
+          const order: AdminInvoiceRecord | null = finalRow
+            ? {
+                ...mapPaymentOrderRow(finalRow),
+                studentName: finalRow.student_name || 'Member Dihapus',
+                studentWhatsApp: finalRow.student_whatsapp || null,
+                studentGradeLabel: finalRow.student_grade || '-',
+              }
+            : null;
+          return jsonResponse({ order, credited });
+        }
+
+        if (method === 'DELETE') {
+          const existing = await env.DB.prepare('SELECT id FROM payment_orders WHERE id = ? LIMIT 1')
+            .bind(orderId)
+            .first<{ id: string }>();
+          if (!existing) return jsonResponse({ error: 'Invoice tidak ditemukan.' }, 404);
+          await env.DB.prepare('DELETE FROM payment_orders WHERE id = ?').bind(orderId).run();
+          return jsonResponse({ ok: true });
+        }
       }
 
       // POST /api/admin/invoices/:id/sync
@@ -3423,6 +3948,160 @@ async function handleApiRequest(
             ? `Permintaan terkirim ke Wautomation (${whatsapp}), namun server lambat merespons. Cek WhatsApp kamu ya!`
             : `Pesan tes WhatsApp berhasil dikirim ke ${whatsapp}.`,
         });
+      }
+
+      // ======================== ADMIN ACCOUNTS CRUD ========================
+
+      // GET /api/admin/admins
+      if (pathname === '/api/admin/admins' && method === 'GET') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const { results } = await env.DB.prepare(
+          'SELECT id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at FROM admin_accounts ORDER BY created_at ASC'
+        ).all<AdminAccountRow>();
+        return jsonResponse({ items: results.map((r) => mapAdminRow(r, 'db')) });
+      }
+
+      // POST /api/admin/admins
+      if (pathname === '/api/admin/admins' && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const name = sanitizeText(body.name, 60);
+        const email = normalizeEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        const role: 'superadmin' | 'admin' = body.role === 'superadmin' ? 'superadmin' : 'admin';
+
+        if (name.length < 2) {
+          return jsonResponse({ error: 'Nama admin minimal 2 karakter.' }, 400);
+        }
+        if (!email) {
+          return jsonResponse({ error: 'Format email admin tidak valid.' }, 400);
+        }
+        if (password.length < 8 || password.length > 128) {
+          return jsonResponse({ error: 'Kata sandi admin minimal 8 karakter.' }, 400);
+        }
+
+        const dup = await env.DB.prepare('SELECT id FROM admin_accounts WHERE email = ? LIMIT 1')
+          .bind(email)
+          .first<{ id: string }>();
+        if (dup) {
+          return jsonResponse({ error: 'Email tersebut sudah terdaftar sebagai admin.' }, 409);
+        }
+
+        const { hash, salt } = await hashPassword(password);
+        const id = randomId('adm');
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO admin_accounts (id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+          .bind(id, email, name, role, hash, salt, now, now)
+          .run();
+
+        const created: AdminAccountPublic = {
+          id,
+          name,
+          email,
+          role,
+          source: 'db',
+          lastLoginAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        return jsonResponse({ admin: created }, 201);
+      }
+
+      // PUT / DELETE /api/admin/admins/:id
+      const adminAcctMatch = pathname.match(/^\/api\/admin\/admins\/([^/]+)$/);
+      if (adminAcctMatch) {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const targetId = decodeURIComponent(adminAcctMatch[1]);
+
+        if (method === 'PUT' || method === 'PATCH') {
+          const target = await env.DB.prepare(
+            'SELECT id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at FROM admin_accounts WHERE id = ? LIMIT 1'
+          )
+            .bind(targetId)
+            .first<AdminAccountRow>();
+          if (!target) return jsonResponse({ error: 'Akun admin tidak ditemukan.' }, 404);
+
+          const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+          const nextName = sanitizeText(body.name ?? target.name, 60);
+          const nextEmail = body.email !== undefined ? normalizeEmail(body.email) : target.email;
+          const nextRole: 'superadmin' | 'admin' =
+            body.role === 'superadmin' || body.role === 'admin' ? body.role : target.role;
+          const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+          if (nextName.length < 2) {
+            return jsonResponse({ error: 'Nama admin minimal 2 karakter.' }, 400);
+          }
+          if (!nextEmail) {
+            return jsonResponse({ error: 'Format email admin tidak valid.' }, 400);
+          }
+          const dup = await env.DB.prepare(
+            'SELECT id FROM admin_accounts WHERE email = ? AND id != ? LIMIT 1'
+          )
+            .bind(nextEmail, targetId)
+            .first<{ id: string }>();
+          if (dup) {
+            return jsonResponse({ error: 'Email sudah digunakan oleh admin lain.' }, 409);
+          }
+
+          let passwordHash = target.password_hash;
+          let passwordSalt = target.password_salt;
+          if (newPassword) {
+            if (newPassword.length < 8 || newPassword.length > 128) {
+              return jsonResponse({ error: 'Kata sandi baru minimal 8 karakter.' }, 400);
+            }
+            const hashed = await hashPassword(newPassword);
+            passwordHash = hashed.hash;
+            passwordSalt = hashed.salt;
+          }
+
+          const now = new Date().toISOString();
+          await env.DB.prepare(
+            `UPDATE admin_accounts
+             SET name = ?, email = ?, role = ?, password_hash = ?, password_salt = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(nextName, nextEmail, nextRole, passwordHash, passwordSalt, now, targetId)
+            .run();
+
+          return jsonResponse({
+            admin: mapAdminRow(
+              { ...target, name: nextName, email: nextEmail, role: nextRole, updated_at: now },
+              'db'
+            ),
+          });
+        }
+
+        if (method === 'DELETE') {
+          if (targetId === admin.id) {
+            return jsonResponse(
+              { error: 'Kamu tidak bisa menghapus akun admin yang sedang digunakan login.' },
+              400
+            );
+          }
+          const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM admin_accounts').first<{
+            cnt: number;
+          }>();
+          if ((countRow?.cnt ?? 0) <= 1) {
+            return jsonResponse({ error: 'Minimal harus ada 1 akun admin aktif.' }, 400);
+          }
+          const target = await env.DB.prepare('SELECT id FROM admin_accounts WHERE id = ? LIMIT 1')
+            .bind(targetId)
+            .first<{ id: string }>();
+          if (!target) return jsonResponse({ error: 'Akun admin tidak ditemukan.' }, 404);
+
+          await env.DB.prepare('DELETE FROM admin_sessions WHERE admin_id = ?')
+            .bind(targetId)
+            .run()
+            .catch(() => {});
+          await env.DB.prepare('DELETE FROM admin_accounts WHERE id = ?').bind(targetId).run();
+          return jsonResponse({ ok: true });
+        }
       }
 
       return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);

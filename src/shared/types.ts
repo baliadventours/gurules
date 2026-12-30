@@ -171,7 +171,9 @@ export interface AdminAccountPublic {
   id: string;
   name: string;
   email: string;
+  role?: 'superadmin' | 'admin';
   source: 'db' | 'env';
+  lastLoginAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -203,6 +205,7 @@ export interface AdminMemberRecord {
   id: string;
   name: string;
   whatsapp: string | null;
+  gradeRaw?: string;
   gradeLabel: string;
   stage: EducationStage;
   fase: string;
@@ -215,6 +218,17 @@ export interface AdminMemberRecord {
   totalSpentIdr: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminHomeworkSummary {
+  id: string;
+  studentId: string;
+  subject: string;
+  inputMode: HomeworkInputMode;
+  questionText: string;
+  status: 'processing' | 'done' | 'error';
+  coinsSpent: number;
+  createdAt: string;
 }
 
 export interface AdminInvoiceRecord extends PaymentOrder {

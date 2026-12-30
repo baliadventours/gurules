@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  BookOpen,
   Check,
   CheckCircle2,
   Coins,
@@ -15,6 +16,7 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
@@ -22,6 +24,7 @@ import {
   Search,
   Send,
   Settings,
+  Shield,
   SlidersHorizontal,
   Trash2,
   UserCog,
@@ -30,9 +33,19 @@ import {
   XCircle,
 } from 'lucide-react';
 import { VA_CHANNEL_OPTIONS } from '../shared/settings.ts';
+import {
+  AdminUserFormModal,
+  ConfirmDeleteModal,
+  InvoiceFormModal,
+  MemberFormModal,
+  type AdminUserFormPayload,
+  type InvoiceFormPayload,
+  type MemberFormPayload,
+} from './AdminCrudModals.tsx';
 import type {
   AdminAccountPublic,
   AdminAuthStatus,
+  AdminHomeworkSummary,
   AdminInvoiceRecord,
   AdminMemberRecord,
   AdminOverviewStats,
@@ -64,6 +77,7 @@ interface OverviewResponse {
 interface MemberDetailResponse {
   member: StudentProfile;
   homeworkCount: number;
+  homework?: AdminHomeworkSummary[];
   transactions: CoinTransaction[];
   invoices: PaymentOrder[];
 }
@@ -233,6 +247,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [acctNewPassword, setAcctNewPassword] = useState('');
   const [acctSaving, setAcctSaving] = useState(false);
 
+  // CRUD modals & multi-admin state
+  const [memberFormModal, setMemberFormModal] = useState<{
+    mode: 'create' | 'edit';
+    member?: AdminMemberRecord | null;
+  } | null>(null);
+  const [memberFormSaving, setMemberFormSaving] = useState(false);
+
+  const [invoiceFormModal, setInvoiceFormModal] = useState<{
+    mode: 'create' | 'edit';
+    invoice?: AdminInvoiceRecord | null;
+  } | null>(null);
+  const [invoiceFormSaving, setInvoiceFormSaving] = useState(false);
+
+  const [adminUsers, setAdminUsers] = useState<AdminAccountPublic[]>([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
+  const [adminUserModal, setAdminUserModal] = useState<{
+    mode: 'create' | 'edit';
+    account?: AdminAccountPublic | null;
+  } | null>(null);
+  const [adminUserSaving, setAdminUserSaving] = useState(false);
+
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    description: string;
+    targetLabel?: string;
+    confirmLabel?: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
   const showToast = useCallback((kind: 'success' | 'error', message: string) => {
     setToast({ kind, message });
   }, []);
@@ -373,19 +417,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [adminFetch, showToast]);
 
+  const loadAdminUsers = useCallback(async () => {
+    setAdminUsersLoading(true);
+    try {
+      const data = await adminFetch<{ items: AdminAccountPublic[] }>('/api/admin/admins');
+      setAdminUsers(data.items || []);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal memuat daftar akun admin.');
+    } finally {
+      setAdminUsersLoading(false);
+    }
+  }, [adminFetch, showToast]);
+
   useEffect(() => {
     if (!admin) return;
     if (activeTab === 'overview') void loadOverview();
     if (activeTab === 'members') void loadMembers();
     if (activeTab === 'invoices') void loadInvoices();
     if (activeTab === 'settings') void loadSettings();
-  }, [admin, activeTab, loadOverview, loadMembers, loadInvoices, loadSettings]);
+    if (activeTab === 'account') void loadAdminUsers();
+  }, [admin, activeTab, loadOverview, loadMembers, loadInvoices, loadSettings, loadAdminUsers]);
 
   const handleRefreshCurrent = () => {
     if (activeTab === 'overview') void loadOverview();
     else if (activeTab === 'members') void loadMembers();
     else if (activeTab === 'invoices') void loadInvoices();
     else if (activeTab === 'settings') void loadSettings();
+    else if (activeTab === 'account') void loadAdminUsers();
   };
 
   // Auth handlers
@@ -462,6 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setOverview(null);
     setMembers([]);
     setInvoices([]);
+    setAdminUsers([]);
     setSettingsForm(null);
   };
 
@@ -595,6 +654,224 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setInvoiceActionBusyId(null);
     }
+  };
+
+  // ==================== CRUD HANDLERS ====================
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirm) return;
+    setDeleteBusy(true);
+    try {
+      await deleteConfirm.onConfirm();
+      setDeleteConfirm(null);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menghapus data.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleSaveMember = async (payload: MemberFormPayload) => {
+    if (!memberFormModal) return;
+    setMemberFormSaving(true);
+    try {
+      if (memberFormModal.mode === 'create') {
+        await adminFetch('/api/admin/members', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        showToast('success', `Pelanggan "${payload.name}" berhasil ditambahkan.`);
+      } else if (memberFormModal.member) {
+        const id = memberFormModal.member.id;
+        await adminFetch(`/api/admin/members/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: payload.name,
+            whatsapp: payload.whatsapp,
+            grade: payload.grade,
+          }),
+        });
+        showToast('success', `Data pelanggan "${payload.name}" berhasil diperbarui.`);
+        if (selectedMemberDetail?.member.id === id) {
+          void openMemberDetail(id);
+        }
+      }
+      setMemberFormModal(null);
+      void loadMembers();
+      if (overview) void loadOverview();
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan data pelanggan.');
+    } finally {
+      setMemberFormSaving(false);
+    }
+  };
+
+  const requestDeleteMember = (target: { id: string; name: string; whatsapp?: string | null }) => {
+    setDeleteConfirm({
+      title: 'Hapus Akun Pelanggan?',
+      description:
+        'Seluruh data akun siswa, riwayat soal PR, gambar soal, mutasi koin, dan invoice terkait akan dihapus permanen dari database.',
+      targetLabel: `${target.name}${target.whatsapp ? ` · ${target.whatsapp}` : ''}`,
+      confirmLabel: 'Hapus Pelanggan',
+      onConfirm: async () => {
+        await adminFetch(`/api/admin/members/${encodeURIComponent(target.id)}`, {
+          method: 'DELETE',
+        });
+        if (selectedMemberDetail?.member.id === target.id) {
+          setSelectedMemberDetail(null);
+        }
+        showToast('success', `Pelanggan "${target.name}" berhasil dihapus.`);
+        void loadMembers();
+        if (overview) void loadOverview();
+      },
+    });
+  };
+
+  const requestDeleteHomework = (hw: AdminHomeworkSummary) => {
+    setDeleteConfirm({
+      title: 'Hapus Riwayat Soal PR?',
+      description: 'Riwayat pembahasan dan foto soal PR ini akan dihapus permanen dari database.',
+      targetLabel: `${hw.subject} — ${(hw.questionText || 'Soal foto').slice(0, 90)}`,
+      confirmLabel: 'Hapus Soal PR',
+      onConfirm: async () => {
+        await adminFetch(`/api/admin/homework/${encodeURIComponent(hw.id)}`, {
+          method: 'DELETE',
+        });
+        showToast('success', 'Riwayat soal PR berhasil dihapus.');
+        if (selectedMemberDetail?.member.id === hw.studentId) {
+          void openMemberDetail(hw.studentId);
+        }
+        void loadMembers();
+      },
+    });
+  };
+
+  const openCreateInvoiceModal = () => {
+    if (members.length === 0) {
+      void loadMembers('', 'ALL');
+    }
+    if (!settingsForm) {
+      void loadSettings();
+    }
+    setInvoiceFormModal({ mode: 'create', invoice: null });
+  };
+
+  const handleSaveInvoice = async (payload: InvoiceFormPayload) => {
+    if (!invoiceFormModal) return;
+    setInvoiceFormSaving(true);
+    try {
+      if (invoiceFormModal.mode === 'create') {
+        const res = await adminFetch<{ order: PaymentOrder; credited: boolean }>(
+          '/api/admin/invoices',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          }
+        );
+        showToast(
+          'success',
+          res.credited
+            ? `Invoice ${res.order.partnerRef} dibuat LUNAS & +${res.order.coins} Koin masuk ke pelanggan.`
+            : `Invoice ${res.order.partnerRef} berhasil dibuat.`
+        );
+      } else if (invoiceFormModal.invoice) {
+        const inv = invoiceFormModal.invoice;
+        const res = await adminFetch<{ order: PaymentOrder; credited: boolean }>(
+          `/api/admin/invoices/${encodeURIComponent(inv.id)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        );
+        showToast(
+          'success',
+          res.credited
+            ? `Invoice ${inv.partnerRef} diperbarui menjadi LUNAS & +${res.order.coins} Koin masuk ke pelanggan.`
+            : `Invoice ${inv.partnerRef} berhasil diperbarui.`
+        );
+        if (selectedInvoice?.id === inv.id) {
+          setSelectedInvoice({ ...inv, ...res.order });
+        }
+      }
+      setInvoiceFormModal(null);
+      void loadInvoices();
+      if (overview) void loadOverview();
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan invoice.');
+    } finally {
+      setInvoiceFormSaving(false);
+    }
+  };
+
+  const requestDeleteInvoice = (inv: AdminInvoiceRecord) => {
+    setDeleteConfirm({
+      title: 'Hapus Data Invoice?',
+      description:
+        'Catatan invoice ini akan dihapus permanen dari daftar transaksi. Saldo koin pelanggan yang sudah masuk tidak berubah otomatis.',
+      targetLabel: `${inv.partnerRef} · ${inv.studentName} (${formatRupiah(inv.amountIdr)})`,
+      confirmLabel: 'Hapus Invoice',
+      onConfirm: async () => {
+        await adminFetch(`/api/admin/invoices/${encodeURIComponent(inv.id)}`, {
+          method: 'DELETE',
+        });
+        if (selectedInvoice?.id === inv.id) {
+          setSelectedInvoice(null);
+        }
+        showToast('success', `Invoice ${inv.partnerRef} berhasil dihapus.`);
+        void loadInvoices();
+        if (overview) void loadOverview();
+      },
+    });
+  };
+
+  const handleSaveAdminUser = async (payload: AdminUserFormPayload) => {
+    if (!adminUserModal) return;
+    setAdminUserSaving(true);
+    try {
+      if (adminUserModal.mode === 'create') {
+        await adminFetch('/api/admin/admins', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        showToast('success', `Akun admin "${payload.name}" berhasil ditambahkan.`);
+      } else if (adminUserModal.account) {
+        const res = await adminFetch<{ admin: AdminAccountPublic }>(
+          `/api/admin/admins/${encodeURIComponent(adminUserModal.account.id)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        );
+        if (admin?.id === res.admin.id) {
+          setAdmin(res.admin);
+          setAcctName(res.admin.name);
+          setAcctEmail(res.admin.email);
+        }
+        showToast('success', `Akun admin "${res.admin.name}" berhasil diperbarui.`);
+      }
+      setAdminUserModal(null);
+      void loadAdminUsers();
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan akun admin.');
+    } finally {
+      setAdminUserSaving(false);
+    }
+  };
+
+  const requestDeleteAdminUser = (acct: AdminAccountPublic) => {
+    setDeleteConfirm({
+      title: 'Hapus Akun Admin?',
+      description:
+        'Akses dashboard pengelola untuk akun ini akan langsung dicabut dan semua sesinya dikeluarkan.',
+      targetLabel: `${acct.name} (${acct.email})`,
+      confirmLabel: 'Hapus Admin',
+      onConfirm: async () => {
+        await adminFetch(`/api/admin/admins/${encodeURIComponent(acct.id)}`, {
+          method: 'DELETE',
+        });
+        showToast('success', `Akun admin "${acct.name}" berhasil dihapus.`);
+        void loadAdminUsers();
+      },
+    });
   };
 
   // Settings save
@@ -759,7 +1036,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
-    { id: 'members', label: 'Daftar Member', icon: Users },
+    { id: 'members', label: 'Daftar Pelanggan', icon: Users },
     { id: 'invoices', label: 'Invoice & Pembayaran', icon: Receipt },
     { id: 'settings', label: 'Pengaturan', icon: Settings },
     { id: 'account', label: 'Akun Admin', icon: UserCog },
@@ -1410,14 +1687,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="space-y-5">
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                   <div>
-                    <h2 className="text-2xl font-bold text-slate-900">Daftar Member</h2>
+                    <h2 className="text-2xl font-bold text-slate-900">Daftar Pelanggan</h2>
                     <p className="text-sm text-slate-500 mt-1">
-                      Kelola akun siswa, saldo koin beli & gratis, riwayat transaksi, dan reset
-                      sandi.
+                      Tambah, ubah, atau hapus akun siswa, kelola saldo koin beli & gratis, riwayat
+                      PR, dan reset sandi.
                     </p>
                   </div>
-                  <div className="text-xs font-medium text-slate-500 tabular-nums">
-                    Menampilkan <strong className="text-slate-900">{members.length}</strong> member
+                  <div className="flex items-center gap-3 self-start md:self-auto">
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      Menampilkan <strong className="text-slate-900">{members.length}</strong>{' '}
+                      pelanggan
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMemberFormModal({ mode: 'create', member: null })}
+                      className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tambah Pelanggan
+                    </button>
                   </div>
                 </div>
 
@@ -1478,20 +1766,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ))}
                     </div>
                   ) : members.length === 0 ? (
-                    <div className="p-12 text-center space-y-2">
+                    <div className="p-12 text-center space-y-3">
                       <p className="text-sm font-semibold text-slate-900">
-                        Belum ada member yang cocok
+                        Belum ada pelanggan yang cocok
                       </p>
                       <p className="text-xs text-slate-500">
-                        Coba ubah kata kunci pencarian atau pilih filter jenjang lainnya.
+                        Coba ubah kata kunci pencarian atau tambahkan pelanggan baru secara manual.
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => setMemberFormModal({ mode: 'create', member: null })}
+                        className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Tambah Pelanggan
+                      </button>
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                            <th className="py-3 px-4">Member</th>
+                            <th className="py-3 px-4">Pelanggan</th>
                             <th className="py-3 px-4">Jenjang & Kelas</th>
                             <th className="py-3 px-4 text-right">Saldo Koin</th>
                             <th className="py-3 px-4 text-right">Soal</th>
@@ -1563,14 +1859,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   </button>
                                   <button
                                     type="button"
+                                    onClick={() => setMemberFormModal({ mode: 'edit', member: m })}
+                                    className="h-8 w-8 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 inline-flex items-center justify-center cursor-pointer"
+                                    title="Edit data pelanggan"
+                                    aria-label={`Edit ${m.name}`}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       setPwModalMember(m);
                                       setResetPasswordValue('');
                                     }}
                                     className="h-8 w-8 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 inline-flex items-center justify-center cursor-pointer"
-                                    title="Reset kata sandi member"
+                                    title="Reset kata sandi pelanggan"
+                                    aria-label={`Reset sandi ${m.name}`}
                                   >
                                     <KeyRound className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => requestDeleteMember(m)}
+                                    className="h-8 w-8 rounded-lg border border-slate-200 hover:border-rose-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                                    title="Hapus pelanggan"
+                                    aria-label={`Hapus ${m.name}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
                               </td>
@@ -1591,13 +1906,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div>
                     <h2 className="text-2xl font-bold text-slate-900">Invoice & Pembayaran</h2>
                     <p className="text-sm text-slate-500 mt-1">
-                      Pantau seluruh transaksi QRIS & Virtual Account, sinkronkan status BinderPay,
-                      atau konfirmasi manual.
+                      Buat, ubah, hapus, pantau transaksi QRIS & Virtual Account, sinkronkan status
+                      BinderPay, atau konfirmasi manual.
                     </p>
                   </div>
-                  <div className="text-xs font-medium text-slate-500 tabular-nums">
-                    Total ditampilkan:{' '}
-                    <strong className="text-slate-900">{invoices.length}</strong> invoice
+                  <div className="flex items-center gap-3 self-start md:self-auto">
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      Total ditampilkan:{' '}
+                      <strong className="text-slate-900">{invoices.length}</strong> invoice
+                    </span>
+                    <button
+                      type="button"
+                      onClick={openCreateInvoiceModal}
+                      className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Buat Invoice
+                    </button>
                   </div>
                 </div>
 
@@ -1666,13 +1991,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ))}
                     </div>
                   ) : invoices.length === 0 ? (
-                    <div className="p-12 text-center space-y-2">
+                    <div className="p-12 text-center space-y-3">
                       <p className="text-sm font-semibold text-slate-900">
                         Belum ada invoice ditemukan
                       </p>
                       <p className="text-xs text-slate-500">
-                        Transaksi top-up koin dari siswa akan tercatat otomatis di tabel ini.
+                        Transaksi top-up koin dari siswa akan tercatat otomatis, atau kamu bisa buat
+                        invoice manual.
                       </p>
+                      <button
+                        type="button"
+                        onClick={openCreateInvoiceModal}
+                        className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Buat Invoice Manual
+                      </button>
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
@@ -1680,7 +2014,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
                             <th className="py-3 px-4">Referensi</th>
-                            <th className="py-3 px-4">Member</th>
+                            <th className="py-3 px-4">Pelanggan</th>
                             <th className="py-3 px-4">Paket</th>
                             <th className="py-3 px-4 text-right">Nominal</th>
                             <th className="py-3 px-4">Metode</th>
@@ -1781,6 +2115,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         Lunas
                                       </button>
                                     )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!settingsForm) void loadSettings();
+                                        setInvoiceFormModal({ mode: 'edit', invoice: inv });
+                                      }}
+                                      className="h-8 w-8 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 inline-flex items-center justify-center cursor-pointer"
+                                      title="Edit invoice"
+                                      aria-label={`Edit invoice ${inv.partnerRef}`}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => requestDeleteInvoice(inv)}
+                                      className="h-8 w-8 rounded-lg border border-slate-200 hover:border-rose-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                                      title="Hapus invoice"
+                                      aria-label={`Hapus invoice ${inv.partnerRef}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -2622,11 +2977,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {/* ===================== TAB 5: ADMIN ACCOUNT ===================== */}
             {activeTab === 'account' && (
-              <div className="max-w-2xl space-y-6">
+              <div className="max-w-4xl space-y-6">
                 <div>
-                  <h2 className="text-2xl font-bold text-slate-900">Akun Admin</h2>
+                  <h2 className="text-2xl font-bold text-slate-900">Akun & Tim Admin</h2>
                   <p className="text-sm text-slate-500 mt-1">
-                    Kelola nama, email login, dan kata sandi akses dashboard pengelola.
+                    Kelola profil login kamu serta tambah, ubah, atau hapus akun pengelola lain.
                   </p>
                 </div>
 
@@ -2718,6 +3073,117 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </button>
                     </div>
                   </form>
+                </section>
+
+                {/* Team Admin Accounts CRUD */}
+                <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <Shield className="w-4 h-4 text-orange-600" />
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Daftar Tim Admin</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Kelola anggota pengelola yang memiliki akses masuk ke Admin Console.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAdminUserModal({ mode: 'create', account: null })}
+                      className="h-9 px-3.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tambah Admin
+                    </button>
+                  </div>
+
+                  {adminUsersLoading ? (
+                    <div className="p-6 space-y-3">
+                      {[1, 2].map((r) => (
+                        <div key={r} className="h-11 rounded-lg bg-slate-100" />
+                      ))}
+                    </div>
+                  ) : adminUsers.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      Belum ada akun admin tersimpan di database. Klik Tambah Admin untuk membuat
+                      akun pengelola baru.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
+                            <th className="py-3 px-5">Nama & Email</th>
+                            <th className="py-3 px-4">Peran</th>
+                            <th className="py-3 px-4">Terdaftar</th>
+                            <th className="py-3 px-4">Login Terakhir</th>
+                            <th className="py-3 px-5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                          {adminUsers.map((acct) => {
+                            const isSelf = acct.id === admin.id;
+                            const isOnlyOne = adminUsers.length <= 1;
+                            const canDelete = !isSelf && !isOnlyOne;
+                            return (
+                              <tr key={acct.id} className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-3.5 px-5">
+                                  <div className="font-semibold text-slate-900">
+                                    {acct.name}{' '}
+                                    {isSelf && (
+                                      <span className="text-xs font-semibold text-orange-600">
+                                        (Anda)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-slate-500 mt-0.5">{acct.email}</div>
+                                </td>
+                                <td className="py-3.5 px-4 text-xs font-semibold text-slate-700">
+                                  {acct.role === 'superadmin' ? 'Super Admin' : 'Admin'}
+                                </td>
+                                <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                  {formatDateTime(acct.createdAt)}
+                                </td>
+                                <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                  {formatDateTime(acct.lastLoginAt)}
+                                </td>
+                                <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAdminUserModal({ mode: 'edit', account: acct })
+                                      }
+                                      className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!canDelete}
+                                      onClick={() => requestDeleteAdminUser(acct)}
+                                      className="h-8 w-8 rounded-lg border border-slate-200 hover:border-rose-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:border-slate-200 disabled:hover:text-slate-500 disabled:cursor-not-allowed inline-flex items-center justify-center cursor-pointer"
+                                      title={
+                                        isSelf
+                                          ? 'Tidak bisa menghapus akun yang sedang digunakan'
+                                          : isOnlyOne
+                                            ? 'Minimal harus ada 1 akun admin aktif'
+                                            : 'Hapus akun admin'
+                                      }
+                                      aria-label={`Hapus admin ${acct.name}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </section>
               </div>
             )}
@@ -2874,18 +3340,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {(memberDetailLoading || selectedMemberDetail) && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col shadow-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-900">Detail Member</h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMemberDetail(null);
-                  setMemberDetailLoading(false);
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <h3 className="text-base font-bold text-slate-900">Detail Pelanggan</h3>
+              <div className="flex items-center gap-1.5">
+                {selectedMemberDetail && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const m = selectedMemberDetail.member;
+                        const existing = members.find((row) => row.id === m.id);
+                        setMemberFormModal({
+                          mode: 'edit',
+                          member:
+                            existing || {
+                              id: m.id,
+                              name: m.name,
+                              whatsapp: m.whatsapp ?? null,
+                              gradeRaw: m.gradeRaw,
+                              gradeLabel: m.gradeLabel,
+                              stage: m.stage,
+                              fase: m.fase,
+                              coins: m.coins,
+                              freeCoins: m.freeCoins ?? 0,
+                              paidCoins: m.paidCoins ?? 0,
+                              isAdFree: Boolean(m.isAdFree),
+                              homeworkCount: selectedMemberDetail.homeworkCount,
+                              paidOrderCount: 0,
+                              totalSpentIdr: 0,
+                              createdAt: m.createdAt,
+                              updatedAt: m.updatedAt,
+                            },
+                        });
+                      }}
+                      className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestDeleteMember(selectedMemberDetail.member)}
+                      className="h-8 px-2.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMemberDetail(null);
+                    setMemberDetailLoading(false);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  aria-label="Tutup detail pelanggan"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {memberDetailLoading || !selectedMemberDetail ? (
@@ -3000,6 +3514,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   )}
                 </div>
+
+                <div>
+                  <h4 className="text-xs font-bold text-slate-700 mb-2.5 inline-flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-slate-500" />
+                    Riwayat Soal PR ({selectedMemberDetail.homework?.length ?? 0} dari{' '}
+                    {selectedMemberDetail.homeworkCount})
+                  </h4>
+                  {!selectedMemberDetail.homework || selectedMemberDetail.homework.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-3">Belum ada riwayat soal PR.</p>
+                  ) : (
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                      {selectedMemberDetail.homework.map((hw) => (
+                        <div
+                          key={hw.id}
+                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 truncate">
+                              {hw.subject} ·{' '}
+                              <span className="font-normal text-slate-600">
+                                {hw.questionText || '(Soal berupa foto)'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                              {formatDateTime(hw.createdAt)} · {hw.coinsSpent} Koin ·{' '}
+                              {hw.status === 'done'
+                                ? 'Selesai'
+                                : hw.status === 'error'
+                                  ? 'Gagal'
+                                  : 'Diproses'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteHomework(hw)}
+                            className="h-7 w-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                            title="Hapus riwayat PR ini"
+                            aria-label="Hapus riwayat PR"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -3094,50 +3654,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-4 border-t border-slate-100">
-                {selectedInvoice.status === 'pending' &&
-                  selectedInvoice.provider === 'binderpay' && (
-                    <button
-                      type="button"
-                      disabled={invoiceActionBusyId === selectedInvoice.id}
-                      onClick={() => void handleSyncInvoice(selectedInvoice)}
-                      className="h-9 px-3.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-orange-700 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${
-                          invoiceActionBusyId === selectedInvoice.id ? 'animate-spin' : ''
-                        }`}
-                      />
-                      Cek Status BinderPay
-                    </button>
-                  )}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-100">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!settingsForm) void loadSettings();
+                      setInvoiceFormModal({ mode: 'edit', invoice: selectedInvoice });
+                    }}
+                    className="h-9 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestDeleteInvoice(selectedInvoice)}
+                    className="h-9 px-3 rounded-lg border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus
+                  </button>
+                </div>
 
-                {selectedInvoice.status !== 'paid' && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={invoiceActionBusyId === selectedInvoice.id}
-                      onClick={() => void handleUpdateInvoiceStatus(selectedInvoice, 'failed')}
-                      className="h-9 px-3.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      Tandai Gagal
-                    </button>
-                    <button
-                      type="button"
-                      disabled={invoiceActionBusyId === selectedInvoice.id}
-                      onClick={() => void handleUpdateInvoiceStatus(selectedInvoice, 'paid')}
-                      className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Tandai Lunas Manual
-                    </button>
-                  </>
-                )}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {selectedInvoice.status === 'pending' &&
+                    selectedInvoice.provider === 'binderpay' && (
+                      <button
+                        type="button"
+                        disabled={invoiceActionBusyId === selectedInvoice.id}
+                        onClick={() => void handleSyncInvoice(selectedInvoice)}
+                        className="h-9 px-3.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-orange-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            invoiceActionBusyId === selectedInvoice.id ? 'animate-spin' : ''
+                          }`}
+                        />
+                        Cek Status BinderPay
+                      </button>
+                    )}
+
+                  {selectedInvoice.status !== 'paid' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={invoiceActionBusyId === selectedInvoice.id}
+                        onClick={() => void handleUpdateInvoiceStatus(selectedInvoice, 'failed')}
+                        className="h-9 px-3.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Tandai Gagal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={invoiceActionBusyId === selectedInvoice.id}
+                        onClick={() => void handleUpdateInvoiceStatus(selectedInvoice, 'paid')}
+                        className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Tandai Lunas Manual
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* ===================== CRUD MODALS ===================== */}
+      {memberFormModal && (
+        <MemberFormModal
+          mode={memberFormModal.mode}
+          initial={memberFormModal.member}
+          defaultFreeCoins={settingsForm?.welcomeBonusCoins ?? 10}
+          saving={memberFormSaving}
+          onClose={() => setMemberFormModal(null)}
+          onSubmit={handleSaveMember}
+        />
+      )}
+
+      {invoiceFormModal && (
+        <InvoiceFormModal
+          mode={invoiceFormModal.mode}
+          initial={invoiceFormModal.invoice}
+          members={members}
+          packages={settingsForm?.packages}
+          saving={invoiceFormSaving}
+          onClose={() => setInvoiceFormModal(null)}
+          onSubmit={handleSaveInvoice}
+        />
+      )}
+
+      {adminUserModal && (
+        <AdminUserFormModal
+          mode={adminUserModal.mode}
+          initial={adminUserModal.account}
+          saving={adminUserSaving}
+          onClose={() => setAdminUserModal(null)}
+          onSubmit={handleSaveAdminUser}
+        />
+      )}
+
+      {deleteConfirm && (
+        <ConfirmDeleteModal
+          title={deleteConfirm.title}
+          description={deleteConfirm.description}
+          targetLabel={deleteConfirm.targetLabel}
+          confirmLabel={deleteConfirm.confirmLabel}
+          busy={deleteBusy}
+          onCancel={() => {
+            if (!deleteBusy) setDeleteConfirm(null);
+          }}
+          onConfirm={executeConfirmedDelete}
+        />
       )}
     </div>
   );

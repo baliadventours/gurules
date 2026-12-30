@@ -83,6 +83,7 @@ import {
 } from './src/shared/wautomation.ts';
 import type {
   AdminAccountPublic,
+  AdminHomeworkSummary,
   AdminInvoiceRecord,
   AdminMemberRecord,
   AdminOverviewStats,
@@ -93,7 +94,9 @@ import type {
   FollowUpEntry,
   HomeworkInputMode,
   HomeworkSession,
+  PaymentMethodId,
   PaymentOrder,
+  PaymentOrderStatus,
   StudentProfile,
 } from './src/shared/types.ts';
 
@@ -124,8 +127,10 @@ interface StoredAdminAccount {
   id: string;
   name: string;
   email: string;
+  role?: 'superadmin' | 'admin';
   passwordHash: string;
   passwordSalt: string;
+  lastLoginAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -160,6 +165,7 @@ interface LocalDatabase {
   adRewardSessions: StoredAdRewardSession[];
   passwordResetCodes: StoredPasswordResetCode[];
   adminAccount: StoredAdminAccount | null;
+  adminAccounts: StoredAdminAccount[];
   adminSessions: StoredAdminSession[];
   appSettings: StoredAppSettings;
 }
@@ -177,6 +183,7 @@ function emptyDb(): LocalDatabase {
     adRewardSessions: [],
     passwordResetCodes: [],
     adminAccount: null,
+    adminAccounts: [],
     adminSessions: [],
     appSettings: {},
   };
@@ -211,6 +218,12 @@ function loadDb(): LocalDatabase {
           coinsSpent: typeof h.coinsSpent === 'number' ? h.coinsSpent : 0,
         }))
       : [];
+    const legacyAdmin = parsed.adminAccount ?? null;
+    const adminAccounts = Array.isArray(parsed.adminAccounts)
+      ? parsed.adminAccounts
+      : legacyAdmin
+        ? [{ ...legacyAdmin, role: legacyAdmin.role ?? 'superadmin' }]
+        : [];
     return {
       students,
       homework,
@@ -218,7 +231,8 @@ function loadDb(): LocalDatabase {
       paymentOrders: Array.isArray(parsed.paymentOrders) ? parsed.paymentOrders : [],
       adRewardSessions: Array.isArray(parsed.adRewardSessions) ? parsed.adRewardSessions : [],
       passwordResetCodes: Array.isArray(parsed.passwordResetCodes) ? parsed.passwordResetCodes : [],
-      adminAccount: parsed.adminAccount ?? null,
+      adminAccount: legacyAdmin ?? adminAccounts[0] ?? null,
+      adminAccounts,
       adminSessions: Array.isArray(parsed.adminSessions) ? parsed.adminSessions : [],
       appSettings: parsed.appSettings && typeof parsed.appSettings === 'object' ? parsed.appSettings : {},
     };
@@ -1754,6 +1768,7 @@ function buildAdminMemberRecords(db: LocalDatabase): AdminMemberRecord[] {
         id: pub.id,
         name: pub.name,
         whatsapp: pub.whatsapp ?? null,
+        gradeRaw: pub.gradeRaw,
         gradeLabel: pub.gradeLabel,
         stage: pub.stage,
         fase: pub.fase,
@@ -1816,7 +1831,7 @@ async function createAdminSession(
 app.get('/api/admin/auth/status', async (req: Request, res: Response) => {
   const db = loadDb();
   const envOverrideActive = Boolean(process.env.ADMIN_PASSWORD?.trim());
-  const needsSetup = !envOverrideActive && !db.adminAccount;
+  const needsSetup = !envOverrideActive && db.adminAccounts.length === 0 && !db.adminAccount;
   const admin = await getAuthenticatedAdmin(req, db);
   res.json({
     needsSetup,
@@ -1828,7 +1843,7 @@ app.get('/api/admin/auth/status', async (req: Request, res: Response) => {
 
 app.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
   const db = loadDb();
-  if (process.env.ADMIN_PASSWORD?.trim() || db.adminAccount) {
+  if (process.env.ADMIN_PASSWORD?.trim() || db.adminAccounts.length > 0 || db.adminAccount) {
     res.status(409).json({ error: 'Akun admin sudah terdaftar. Silakan masuk dengan akun admin.' });
     return;
   }
@@ -1846,20 +1861,26 @@ app.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
   }
   const { hash, salt } = await hashPassword(password);
   const now = new Date().toISOString();
-  db.adminAccount = {
+  const createdAccount: StoredAdminAccount = {
     id: randomId('adm'),
     name,
     email,
+    role: 'superadmin',
     passwordHash: hash,
     passwordSalt: salt,
+    lastLoginAt: now,
     createdAt: now,
     updatedAt: now,
   };
+  db.adminAccount = createdAccount;
+  db.adminAccounts = [createdAccount];
   const pub: AdminAccountPublic = {
-    id: db.adminAccount.id,
-    name: db.adminAccount.name,
-    email: db.adminAccount.email,
+    id: createdAccount.id,
+    name: createdAccount.name,
+    email: createdAccount.email,
+    role: 'superadmin',
     source: 'db',
+    lastLoginAt: now,
     createdAt: now,
     updatedAt: now,
   };
@@ -1888,7 +1909,9 @@ app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
         id: 'adm_env',
         name: 'Super Admin',
         email: envEmail,
+        role: 'superadmin',
         source: 'env',
+        lastLoginAt: now,
         createdAt: now,
         updatedAt: now,
       };
@@ -1898,20 +1921,22 @@ app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
     }
   }
 
-  if (db.adminAccount && db.adminAccount.email.toLowerCase() === email) {
-    const valid = await verifyPassword(
-      password,
-      db.adminAccount.passwordHash,
-      db.adminAccount.passwordSalt
-    );
+  const matchedAdmin = db.adminAccounts.find((a) => a.email.toLowerCase() === email);
+  if (matchedAdmin) {
+    const valid = await verifyPassword(password, matchedAdmin.passwordHash, matchedAdmin.passwordSalt);
     if (valid) {
+      const now = new Date().toISOString();
+      matchedAdmin.lastLoginAt = now;
+      matchedAdmin.updatedAt = now;
       const pub: AdminAccountPublic = {
-        id: db.adminAccount.id,
-        name: db.adminAccount.name,
-        email: db.adminAccount.email,
+        id: matchedAdmin.id,
+        name: matchedAdmin.name,
+        email: matchedAdmin.email,
+        role: matchedAdmin.role ?? 'superadmin',
         source: 'db',
-        createdAt: db.adminAccount.createdAt,
-        updatedAt: db.adminAccount.updatedAt,
+        lastLoginAt: now,
+        createdAt: matchedAdmin.createdAt,
+        updatedAt: matchedAdmin.updatedAt,
       };
       const adminToken = await createAdminSession(res, req, db, pub);
       res.json({ admin: pub, adminToken });
@@ -1944,7 +1969,8 @@ app.post('/api/admin/auth/password', async (req: Request, res: Response) => {
     res.status(401).json({ error: 'Sesi admin tidak valid.' });
     return;
   }
-  if (admin.source !== 'db' || !db.adminAccount) {
+  const target = db.adminAccounts.find((a) => a.id === admin.id);
+  if (admin.source !== 'db' || !target) {
     res.status(400).json({
       error: 'Akun admin ini dikelola lewat environment variable (ADMIN_PASSWORD). Ubah langsung di pengaturan server.',
     });
@@ -1956,18 +1982,18 @@ app.post('/api/admin/auth/password', async (req: Request, res: Response) => {
   const newEmail = sanitizeText(body.email, 120).toLowerCase();
   const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
 
-  const ok = await verifyPassword(
-    currentPassword,
-    db.adminAccount.passwordHash,
-    db.adminAccount.passwordSalt
-  );
+  const ok = await verifyPassword(currentPassword, target.passwordHash, target.passwordSalt);
   if (!ok) {
     res.status(401).json({ error: 'Kata sandi saat ini tidak sesuai.' });
     return;
   }
-  if (newName.length >= 2) db.adminAccount.name = newName;
+  if (newName.length >= 2) target.name = newName;
   if (newEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
-    db.adminAccount.email = newEmail;
+    if (db.adminAccounts.some((a) => a.id !== target.id && a.email.toLowerCase() === newEmail)) {
+      res.status(409).json({ error: 'Email sudah digunakan oleh admin lain.' });
+      return;
+    }
+    target.email = newEmail;
   }
   if (newPassword) {
     if (newPassword.length < 8 || newPassword.length > 100) {
@@ -1975,25 +2001,28 @@ app.post('/api/admin/auth/password', async (req: Request, res: Response) => {
       return;
     }
     const { hash, salt } = await hashPassword(newPassword);
-    db.adminAccount.passwordHash = hash;
-    db.adminAccount.passwordSalt = salt;
+    target.passwordHash = hash;
+    target.passwordSalt = salt;
   }
-  db.adminAccount.updatedAt = new Date().toISOString();
+  target.updatedAt = new Date().toISOString();
+  if (db.adminAccount?.id === target.id) db.adminAccount = target;
   for (const s of db.adminSessions) {
-    if (s.adminId === db.adminAccount.id) {
-      s.adminName = db.adminAccount.name;
-      s.adminEmail = db.adminAccount.email;
+    if (s.adminId === target.id) {
+      s.adminName = target.name;
+      s.adminEmail = target.email;
     }
   }
   saveDb(db);
   res.json({
     admin: {
-      id: db.adminAccount.id,
-      name: db.adminAccount.name,
-      email: db.adminAccount.email,
+      id: target.id,
+      name: target.name,
+      email: target.email,
+      role: target.role ?? 'superadmin',
       source: 'db',
-      createdAt: db.adminAccount.createdAt,
-      updatedAt: db.adminAccount.updatedAt,
+      lastLoginAt: target.lastLoginAt ?? null,
+      createdAt: target.createdAt,
+      updatedAt: target.updatedAt,
     },
   });
 });
@@ -2041,7 +2070,106 @@ app.get('/api/admin/members', async (req: Request, res: Response) => {
     res.status(401).json({ error: 'Akses admin diperlukan.' });
     return;
   }
-  res.json({ items: buildAdminMemberRecords(db) });
+  const q = sanitizeText(req.query.q, 80).toLowerCase();
+  const stage = sanitizeText(req.query.stage, 10).toUpperCase();
+  let items = buildAdminMemberRecords(db);
+  if (stage && ['SD', 'SMP', 'SMA', 'SMK'].includes(stage)) {
+    items = items.filter((m) => m.stage === stage);
+  }
+  if (q) {
+    items = items.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        (m.whatsapp || '').toLowerCase().includes(q) ||
+        m.gradeLabel.toLowerCase().includes(q)
+    );
+  }
+  res.json({ items, total: items.length });
+});
+
+app.post('/api/admin/members', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const name = sanitizeText(body.name, 60);
+  const gradeRaw = sanitizeText(body.grade, 60);
+  const whatsapp = normalizeWhatsApp(body.whatsapp);
+  const password = typeof body.password === 'string' ? body.password : '';
+  const eff = getEffectiveRuntimeSettings(db);
+  const freeCoins = clampInt(
+    body.freeCoins,
+    0,
+    100_000,
+    body.freeCoins === undefined ? eff.welcomeBonusCoins : 0
+  );
+  const paidCoins = clampInt(body.paidCoins, 0, 100_000, 0);
+  const totalCoins = freeCoins + paidCoins;
+
+  if (name.length < 2) {
+    res.status(400).json({ error: 'Nama pelanggan minimal 2 karakter.' });
+    return;
+  }
+  if (gradeRaw.length < 1) {
+    res.status(400).json({ error: 'Pilih kelas / jenjang pelanggan terlebih dahulu.' });
+    return;
+  }
+  if (!whatsapp) {
+    res.status(400).json({ error: 'Nomor WhatsApp tidak valid. Contoh: 081234567890' });
+    return;
+  }
+  if (password.length < 6 || password.length > 100) {
+    res.status(400).json({ error: 'Kata sandi minimal 6 karakter.' });
+    return;
+  }
+  if (db.students.some((s) => s.whatsapp === whatsapp)) {
+    res.status(409).json({ error: 'Nomor WhatsApp ini sudah terdaftar pada pelanggan lain.' });
+    return;
+  }
+
+  const curriculum = resolveCurriculum(gradeRaw);
+  const { hash, salt } = await hashPassword(password);
+  const id = randomId('std');
+  const now = new Date().toISOString();
+
+  const stored: StoredStudent = {
+    id,
+    name,
+    whatsapp,
+    passwordHash: hash,
+    passwordSalt: salt,
+    gradeRaw,
+    stage: curriculum.stage,
+    fase: curriculum.fase,
+    gradeLabel: curriculum.gradeLabel,
+    smkMajor: curriculum.smkMajor,
+    subjects: curriculum.subjects,
+    coins: totalCoins,
+    freeCoins,
+    paidCoins,
+    isAdFree: paidCoins > 0,
+    sessionTokenHash: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.students.push(stored);
+  if (totalCoins > 0) {
+    db.coinTransactions.push({
+      id: randomId('tx'),
+      studentId: id,
+      type: 'admin_adjust',
+      amount: totalCoins,
+      balanceAfter: totalCoins,
+      description: `Saldo awal pendaftaran oleh Admin (${paidCoins} Beli · ${freeCoins} Gratis)`,
+      createdAt: now,
+    });
+  }
+  saveDb(db);
+  const member = buildAdminMemberRecords(db).find((m) => m.id === id);
+  res.status(201).json({ member });
 });
 
 app.get('/api/admin/members/:id', async (req: Request, res: Response) => {
@@ -2052,8 +2180,8 @@ app.get('/api/admin/members/:id', async (req: Request, res: Response) => {
     return;
   }
   const memberId = String(req.params.id || '');
-  const member = buildAdminMemberRecords(db).find((m) => m.id === memberId);
-  if (!member) {
+  const student = db.students.find((s) => s.id === memberId);
+  if (!student) {
     res.status(404).json({ error: 'Member tidak ditemukan.' });
     return;
   }
@@ -2064,7 +2192,147 @@ app.get('/api/admin/members/:id', async (req: Request, res: Response) => {
   const invoices = buildAdminInvoiceRecords(db)
     .filter((o) => o.studentId === memberId)
     .slice(0, 30);
-  res.json({ member, transactions, invoices });
+  const hwAll = db.homework
+    .filter((h) => h.studentId === memberId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const homework: AdminHomeworkSummary[] = hwAll.slice(0, 30).map((h) => ({
+    id: h.id,
+    studentId: h.studentId,
+    subject: h.subject,
+    inputMode: h.inputMode,
+    questionText: h.questionText,
+    status: h.status,
+    coinsSpent: h.coinsSpent ?? 0,
+    createdAt: h.createdAt,
+  }));
+  res.json({
+    member: toPublicStudent(student),
+    homeworkCount: hwAll.length,
+    homework,
+    transactions,
+    invoices,
+  });
+});
+
+app.put('/api/admin/members/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const memberId = String(req.params.id || '');
+  const student = db.students.find((s) => s.id === memberId);
+  if (!student) {
+    res.status(404).json({ error: 'Pelanggan tidak ditemukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const name = sanitizeText(body.name ?? student.name, 60);
+  const gradeRaw = sanitizeText(body.grade ?? student.gradeRaw, 60);
+  if (name.length < 2) {
+    res.status(400).json({ error: 'Nama pelanggan minimal 2 karakter.' });
+    return;
+  }
+  if (gradeRaw.length < 1) {
+    res.status(400).json({ error: 'Kelas pelanggan tidak boleh kosong.' });
+    return;
+  }
+
+  let nextWhatsapp: string | null = student.whatsapp ?? null;
+  if (body.whatsapp !== undefined) {
+    const rawWa = typeof body.whatsapp === 'string' ? body.whatsapp.trim() : '';
+    if (!rawWa) {
+      nextWhatsapp = null;
+    } else {
+      const normalized = normalizeWhatsApp(rawWa);
+      if (!normalized) {
+        res.status(400).json({ error: 'Nomor WhatsApp tidak valid. Contoh: 081234567890' });
+        return;
+      }
+      if (db.students.some((s) => s.id !== memberId && s.whatsapp === normalized)) {
+        res.status(409).json({ error: 'Nomor WhatsApp sudah dipakai oleh pelanggan lain.' });
+        return;
+      }
+      nextWhatsapp = normalized;
+    }
+  }
+
+  const curriculum = resolveCurriculum(gradeRaw);
+  student.name = name;
+  student.whatsapp = nextWhatsapp;
+  student.gradeRaw = gradeRaw;
+  student.stage = curriculum.stage;
+  student.fase = curriculum.fase;
+  student.gradeLabel = curriculum.gradeLabel;
+  student.smkMajor = curriculum.smkMajor;
+  student.subjects = curriculum.subjects;
+  student.updatedAt = new Date().toISOString();
+  saveDb(db);
+  res.json({ member: toPublicStudent(student) });
+});
+
+app.delete('/api/admin/members/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const memberId = String(req.params.id || '');
+  const exists = db.students.some((s) => s.id === memberId);
+  if (!exists) {
+    res.status(404).json({ error: 'Pelanggan tidak ditemukan.' });
+    return;
+  }
+  for (const h of db.homework.filter((item) => item.studentId === memberId)) {
+    if (h.imageKey) {
+      const safePath = resolveSafeImagePath(h.imageKey);
+      if (safePath && fs.existsSync(safePath)) {
+        try {
+          fs.unlinkSync(safePath);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  db.homework = db.homework.filter((h) => h.studentId !== memberId);
+  db.coinTransactions = db.coinTransactions.filter((t) => t.studentId !== memberId);
+  db.paymentOrders = db.paymentOrders.filter((o) => o.studentId !== memberId);
+  db.adRewardSessions = db.adRewardSessions.filter((a) => a.studentId !== memberId);
+  db.passwordResetCodes = db.passwordResetCodes.filter((r) => r.studentId !== memberId);
+  db.students = db.students.filter((s) => s.id !== memberId);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/homework/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const hwId = String(req.params.id || '');
+  const idx = db.homework.findIndex((h) => h.id === hwId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Riwayat PR tidak ditemukan.' });
+    return;
+  }
+  const [removed] = db.homework.splice(idx, 1);
+  if (removed.imageKey) {
+    const safePath = resolveSafeImagePath(removed.imageKey);
+    if (safePath && fs.existsSync(safePath)) {
+      try {
+        fs.unlinkSync(safePath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/members/:id/coins', async (req: Request, res: Response) => {
@@ -2081,9 +2349,9 @@ app.post('/api/admin/members/:id/coins', async (req: Request, res: Response) => 
     return;
   }
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const delta = clampInt(body.delta, -10000, 10000, 0);
+  const delta = clampInt(body.delta, -50_000, 50_000, 0);
   const bucket = body.bucket === 'paid' ? 'paid' : 'free';
-  const reason = sanitizeText(body.reason, 120) || 'Penyesuaian saldo oleh admin';
+  const reason = sanitizeText(body.note ?? body.reason, 140) || 'Penyesuaian saldo oleh admin';
   if (delta === 0) {
     res.status(400).json({ error: 'Jumlah perubahan koin tidak boleh 0.' });
     return;
@@ -2163,7 +2431,198 @@ app.get('/api/admin/invoices', async (req: Request, res: Response) => {
     res.status(401).json({ error: 'Akses admin diperlukan.' });
     return;
   }
-  res.json({ items: buildAdminInvoiceRecords(db) });
+  const statusFilter = sanitizeText(req.query.status, 20).toLowerCase();
+  const q = sanitizeText(req.query.q, 80).toLowerCase();
+  let items = buildAdminInvoiceRecords(db);
+  if (statusFilter && ['pending', 'paid', 'expired', 'failed'].includes(statusFilter)) {
+    items = items.filter((i) => i.status === statusFilter);
+  }
+  if (q) {
+    items = items.filter(
+      (i) =>
+        i.partnerRef.toLowerCase().includes(q) ||
+        (i.externalRef || '').toLowerCase().includes(q) ||
+        i.packageName.toLowerCase().includes(q) ||
+        i.studentName.toLowerCase().includes(q) ||
+        (i.studentWhatsApp || '').toLowerCase().includes(q)
+    );
+  }
+  res.json({ items, total: items.length });
+});
+
+app.post('/api/admin/invoices', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const studentId = sanitizeText(body.studentId, 80);
+  const packageId = sanitizeText(body.packageId, 40) || 'manual';
+  const packageName = sanitizeText(body.packageName, 80);
+  const coins = clampInt(body.coins, 1, 100_000, 0);
+  const amountIdr = clampInt(body.amountIdr, 1000, 100_000_000, 0);
+  const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
+  const statusRaw = sanitizeText(body.status, 20) || 'pending';
+  const externalRef = sanitizeText(body.externalRef, 120) || null;
+
+  if (!studentId) {
+    res.status(400).json({ error: 'Pilih pelanggan untuk invoice ini.' });
+    return;
+  }
+  if (packageName.length < 2) {
+    res.status(400).json({ error: 'Nama paket minimal 2 karakter.' });
+    return;
+  }
+  if (coins < 1) {
+    res.status(400).json({ error: 'Jumlah koin minimal 1.' });
+    return;
+  }
+  if (amountIdr < 1000) {
+    res.status(400).json({ error: 'Nominal pembayaran minimal Rp 1.000.' });
+    return;
+  }
+  if (!isValidPaymentMethod(paymentMethodRaw)) {
+    res.status(400).json({ error: 'Metode pembayaran tidak valid.' });
+    return;
+  }
+  if (
+    statusRaw !== 'pending' &&
+    statusRaw !== 'paid' &&
+    statusRaw !== 'expired' &&
+    statusRaw !== 'failed'
+  ) {
+    res.status(400).json({ error: 'Status invoice tidak valid.' });
+    return;
+  }
+
+  const student = db.students.find((s) => s.id === studentId);
+  if (!student) {
+    res.status(404).json({ error: 'Pelanggan tidak ditemukan.' });
+    return;
+  }
+
+  const orderId = randomId('ord');
+  const partnerRef = `GL-ADM-${Date.now()}-${orderId.slice(-5).toUpperCase()}`;
+  const now = new Date().toISOString();
+  const initialStatus: PaymentOrderStatus = statusRaw === 'paid' ? 'pending' : statusRaw;
+  const order: PaymentOrder = {
+    id: orderId,
+    partnerRef,
+    externalRef: externalRef || partnerRef,
+    studentId: student.id,
+    packageId,
+    packageName,
+    coins,
+    amountIdr,
+    paymentMethod: paymentMethodRaw,
+    provider: 'sandbox',
+    status: initialStatus,
+    isSandbox: false,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    paidAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.paymentOrders.push(order);
+  let credited = false;
+  if (statusRaw === 'paid') {
+    const settled = settleOrderLocally(db, order);
+    credited = settled.settled;
+  } else {
+    saveDb(db);
+  }
+  const created = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
+  res.status(201).json({ order: created, credited });
+});
+
+app.put('/api/admin/invoices/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const orderId = String(req.params.id || '');
+  const order = db.paymentOrders.find((o) => o.id === orderId);
+  if (!order) {
+    res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const packageName = sanitizeText(body.packageName ?? order.packageName, 80);
+  const coins = clampInt(body.coins, 1, 100_000, order.coins);
+  const amountIdr = clampInt(body.amountIdr, 1000, 100_000_000, order.amountIdr);
+  const paymentMethodRaw = sanitizeText(body.paymentMethod ?? order.paymentMethod, 20);
+  const targetStatus = sanitizeText(body.status ?? order.status, 20);
+  const externalRef =
+    body.externalRef !== undefined
+      ? sanitizeText(body.externalRef, 120) || null
+      : order.externalRef;
+
+  if (packageName.length < 2) {
+    res.status(400).json({ error: 'Nama paket minimal 2 karakter.' });
+    return;
+  }
+  if (!isValidPaymentMethod(paymentMethodRaw)) {
+    res.status(400).json({ error: 'Metode pembayaran tidak valid.' });
+    return;
+  }
+  if (
+    targetStatus !== 'pending' &&
+    targetStatus !== 'paid' &&
+    targetStatus !== 'expired' &&
+    targetStatus !== 'failed'
+  ) {
+    res.status(400).json({ error: 'Status invoice tidak valid.' });
+    return;
+  }
+  if (order.status === 'paid' && targetStatus !== 'paid') {
+    res
+      .status(400)
+      .json({ error: 'Status invoice yang sudah lunas tidak dapat dikembalikan ke belum lunas.' });
+    return;
+  }
+
+  order.packageName = packageName;
+  if (order.status !== 'paid') {
+    order.coins = coins;
+  }
+  order.amountIdr = amountIdr;
+  order.paymentMethod = paymentMethodRaw;
+  order.externalRef = externalRef;
+  order.updatedAt = new Date().toISOString();
+
+  let credited = false;
+  if (order.status !== 'paid' && targetStatus === 'paid') {
+    order.status = 'pending';
+    const settled = settleOrderLocally(db, order);
+    credited = settled.settled;
+  } else {
+    order.status = targetStatus as PaymentOrderStatus;
+    saveDb(db);
+  }
+  const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
+  res.json({ order: updated, credited });
+});
+
+app.delete('/api/admin/invoices/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const orderId = String(req.params.id || '');
+  const idx = db.paymentOrders.findIndex((o) => o.id === orderId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+    return;
+  }
+  db.paymentOrders.splice(idx, 1);
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 app.post('/api/admin/invoices/:id/sync', async (req: Request, res: Response) => {
@@ -2192,15 +2651,17 @@ app.post('/api/admin/invoices/:id/sync', async (req: Request, res: Response) => 
       vaNumber: order.vaNumber,
       vaBank: order.vaBank,
     });
+    let credited = false;
     if (remoteStatus === 'paid' && order.status !== 'paid') {
-      settleOrderLocally(db, order);
+      const settled = settleOrderLocally(db, order);
+      credited = settled.settled;
     } else if ((remoteStatus === 'expired' || remoteStatus === 'failed') && order.status === 'pending') {
       order.status = remoteStatus;
       order.updatedAt = new Date().toISOString();
       saveDb(db);
     }
     const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
-    res.json({ invoice: updated, remoteStatus });
+    res.json({ order: updated, invoice: updated, remoteStatus, credited });
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : 'Gagal mengecek status ke BinderPay.',
@@ -2227,19 +2688,27 @@ app.post('/api/admin/invoices/:id/status', async (req: Request, res: Response) =
     res.status(400).json({ error: 'Status target tidak valid.' });
     return;
   }
+  let credited = false;
   if (order.status === 'paid') {
+    if (targetStatus === 'paid') {
+      const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
+      res.json({ order: updated, invoice: updated, credited: false });
+      return;
+    }
     res.status(409).json({ error: 'Invoice yang sudah lunas tidak dapat diubah statusnya.' });
     return;
   }
   if (targetStatus === 'paid') {
-    settleOrderLocally(db, order);
+    order.status = 'pending';
+    const settled = settleOrderLocally(db, order);
+    credited = settled.settled;
   } else {
     order.status = targetStatus;
     order.updatedAt = new Date().toISOString();
     saveDb(db);
   }
   const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
-  res.json({ invoice: updated });
+  res.json({ order: updated, invoice: updated, credited });
 });
 
 app.get('/api/admin/settings', async (req: Request, res: Response) => {
@@ -2405,6 +2874,183 @@ app.post('/api/admin/wautomation/test', async (req: Request, res: Response) => {
       ? `Permintaan terkirim ke Wautomation (${whatsapp}), namun server lambat merespons. Cek WhatsApp kamu ya!`
       : `Pesan tes WhatsApp berhasil dikirim ke ${whatsapp}.`,
   });
+});
+
+app.get('/api/admin/admins', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const items: AdminAccountPublic[] = db.adminAccounts.map((a) => ({
+    id: a.id,
+    name: a.name,
+    email: a.email,
+    role: a.role ?? 'superadmin',
+    source: 'db',
+    lastLoginAt: a.lastLoginAt ?? null,
+    createdAt: a.createdAt,
+    updatedAt: a.updatedAt,
+  }));
+  res.json({ items });
+});
+
+app.post('/api/admin/admins', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const name = sanitizeText(body.name, 60);
+  const email = sanitizeText(body.email, 120).toLowerCase();
+  const password = typeof body.password === 'string' ? body.password : '';
+  const role: 'superadmin' | 'admin' = body.role === 'superadmin' ? 'superadmin' : 'admin';
+
+  if (name.length < 2) {
+    res.status(400).json({ error: 'Nama admin minimal 2 karakter.' });
+    return;
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: 'Format email admin tidak valid.' });
+    return;
+  }
+  if (password.length < 8 || password.length > 128) {
+    res.status(400).json({ error: 'Kata sandi admin minimal 8 karakter.' });
+    return;
+  }
+  if (db.adminAccounts.some((a) => a.email.toLowerCase() === email)) {
+    res.status(409).json({ error: 'Email tersebut sudah terdaftar sebagai admin.' });
+    return;
+  }
+  const { hash, salt } = await hashPassword(password);
+  const now = new Date().toISOString();
+  const created: StoredAdminAccount = {
+    id: randomId('adm'),
+    name,
+    email,
+    role,
+    passwordHash: hash,
+    passwordSalt: salt,
+    lastLoginAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.adminAccounts.push(created);
+  if (!db.adminAccount) db.adminAccount = created;
+  saveDb(db);
+  res.status(201).json({
+    admin: {
+      id: created.id,
+      name: created.name,
+      email: created.email,
+      role,
+      source: 'db',
+      lastLoginAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+});
+
+app.put('/api/admin/admins/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const targetId = String(req.params.id || '');
+  const target = db.adminAccounts.find((a) => a.id === targetId);
+  if (!target) {
+    res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const nextName = sanitizeText(body.name ?? target.name, 60);
+  const nextEmail = sanitizeText(body.email ?? target.email, 120).toLowerCase();
+  const nextRole: 'superadmin' | 'admin' =
+    body.role === 'superadmin' || body.role === 'admin' ? body.role : (target.role ?? 'superadmin');
+  const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+  if (nextName.length < 2) {
+    res.status(400).json({ error: 'Nama admin minimal 2 karakter.' });
+    return;
+  }
+  if (!nextEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+    res.status(400).json({ error: 'Format email admin tidak valid.' });
+    return;
+  }
+  if (db.adminAccounts.some((a) => a.id !== targetId && a.email.toLowerCase() === nextEmail)) {
+    res.status(409).json({ error: 'Email sudah digunakan oleh admin lain.' });
+    return;
+  }
+  if (newPassword) {
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: 'Kata sandi baru minimal 8 karakter.' });
+      return;
+    }
+    const { hash, salt } = await hashPassword(newPassword);
+    target.passwordHash = hash;
+    target.passwordSalt = salt;
+  }
+  target.name = nextName;
+  target.email = nextEmail;
+  target.role = nextRole;
+  target.updatedAt = new Date().toISOString();
+  for (const s of db.adminSessions) {
+    if (s.adminId === target.id) {
+      s.adminName = target.name;
+      s.adminEmail = target.email;
+    }
+  }
+  saveDb(db);
+  res.json({
+    admin: {
+      id: target.id,
+      name: target.name,
+      email: target.email,
+      role: nextRole,
+      source: 'db',
+      lastLoginAt: target.lastLoginAt ?? null,
+      createdAt: target.createdAt,
+      updatedAt: target.updatedAt,
+    },
+  });
+});
+
+app.delete('/api/admin/admins/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const targetId = String(req.params.id || '');
+  if (targetId === admin.id) {
+    res
+      .status(400)
+      .json({ error: 'Kamu tidak bisa menghapus akun admin yang sedang digunakan login.' });
+    return;
+  }
+  if (db.adminAccounts.length <= 1) {
+    res.status(400).json({ error: 'Minimal harus ada 1 akun admin aktif.' });
+    return;
+  }
+  const idx = db.adminAccounts.findIndex((a) => a.id === targetId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+    return;
+  }
+  db.adminAccounts.splice(idx, 1);
+  if (db.adminAccount?.id === targetId) {
+    db.adminAccount = db.adminAccounts[0] ?? null;
+  }
+  db.adminSessions = db.adminSessions.filter((s) => s.adminId !== targetId);
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 async function startServer() {
