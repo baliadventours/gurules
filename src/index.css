@@ -3,6 +3,7 @@
 @theme {
   --font-display: "Sniglet", "Nunito", ui-rounded, ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-admin: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -37,6 +38,22 @@
   button, a, input, textarea, select {
     touch-action: manipulation;
   }
+}
+
+/* Scoped modern typography for the Admin Dashboard (overrides playful student Sniglet/Nunito) */
+.admin-shell {
+  font-family: var(--font-admin);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3,
+.admin-shell h4 {
+  font-family: var(--font-admin);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 /* Prevent iOS Safari from auto-zooming when focusing any input/textarea/select */

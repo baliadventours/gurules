@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   Check,
   CheckCircle2,
   Coins,
@@ -19,6 +20,7 @@ import {
   Search,
   Settings,
   Shield,
+  SlidersHorizontal,
   Trash2,
   UserCog,
   Users,
@@ -42,6 +44,7 @@ import type {
 } from '../shared/types.ts';
 
 type AdminTab = 'overview' | 'members' | 'invoices' | 'settings' | 'account';
+type SettingsSection = 'binderpay' | 'economy' | 'packages';
 
 interface AdminDashboardProps {
   onBackToApp: () => void;
@@ -84,16 +87,28 @@ function formatDateTime(iso: string | null | undefined): string {
   }).format(new Date(ts));
 }
 
-function paymentStatusLabel(status: PaymentOrder['status']): { text: string; tone: string } {
+function formatTodayIndo(): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date());
+}
+
+function paymentStatusMeta(status: PaymentOrder['status']): {
+  label: string;
+  textTone: string;
+} {
   switch (status) {
     case 'paid':
-      return { text: 'Lunas', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' };
+      return { label: 'Lunas', textTone: 'text-emerald-700' };
     case 'pending':
-      return { text: 'Menunggu', tone: 'text-amber-700 bg-amber-50 border-amber-200' };
+      return { label: 'Menunggu', textTone: 'text-amber-700' };
     case 'expired':
-      return { text: 'Kedaluwarsa', tone: 'text-slate-600 bg-slate-100 border-slate-200' };
+      return { label: 'Kedaluwarsa', textTone: 'text-slate-500' };
     case 'failed':
-      return { text: 'Gagal', tone: 'text-rose-700 bg-rose-50 border-rose-200' };
+      return { label: 'Gagal', textTone: 'text-rose-600' };
   }
 }
 
@@ -102,11 +117,11 @@ function paymentMethodLabel(method: PaymentOrder['paymentMethod']): string {
     case 'qris':
       return 'QRIS';
     case 'gopay':
-      return 'GoPay (QRIS)';
+      return 'GoPay · QRIS';
     case 'dana':
-      return 'DANA (QRIS)';
+      return 'DANA · QRIS';
     case 'ovo':
-      return 'OVO (QRIS)';
+      return 'OVO · QRIS';
     case 'va':
       return 'Virtual Account';
     default:
@@ -114,17 +129,23 @@ function paymentMethodLabel(method: PaymentOrder['paymentMethod']): string {
   }
 }
 
-function secretSourceLabel(source: 'env' | 'db' | 'none'): { text: string; tone: string } {
-  if (source === 'env') return { text: 'Aktif dari Server Env', tone: 'text-emerald-700' };
-  if (source === 'db') return { text: 'Tersimpan di Database', tone: 'text-blue-700' };
-  return { text: 'Belum Diatur', tone: 'text-slate-500' };
+function secretSourceMeta(source: 'env' | 'db' | 'none'): { label: string; tone: string } {
+  if (source === 'env') return { label: 'Aktif dari Server Env', tone: 'text-emerald-700' };
+  if (source === 'db') return { label: 'Tersimpan di Database', tone: 'text-blue-700' };
+  return { label: 'Belum Diatur', tone: 'text-slate-400' };
 }
+
+const INPUT_CLASS =
+  'w-full h-10 px-3.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+
+const TEXTAREA_CLASS =
+  'w-full p-3 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBackToApp,
   onSettingsUpdated,
 }) => {
-  // Security rule: admin bearer token lives strictly in React state/memory (never localStorage/sessionStorage)
+  // Admin bearer token lives strictly in React state/memory (never localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -139,8 +160,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Navigation & global UI
+  // Navigation & UI
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('binderpay');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -184,7 +206,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [defaultCallbackPath, setDefaultCallbackPath] = useState('/api/payments/binderpay/webhook');
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
-  // Write-only secret inputs (always blank on load)
+
+  // Write-only secret inputs
   const [binderpayPrivateKeyInput, setBinderpayPrivateKeyInput] = useState('');
   const [binderpayPublicKeyInput, setBinderpayPublicKeyInput] = useState('');
   const [adPostbackSecretInput, setAdPostbackSecretInput] = useState('');
@@ -205,7 +228,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4000);
+    const timer = window.setTimeout(() => setToast(null), 4200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -241,7 +264,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     [adminToken]
   );
 
-  // Initial auth status check
   const checkAuthStatus = useCallback(async () => {
     setAuthLoading(true);
     try {
@@ -264,7 +286,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     void checkAuthStatus();
   }, [checkAuthStatus]);
 
-  // Data loaders
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true);
     try {
@@ -338,7 +359,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [adminFetch, showToast]);
 
-  // Load current tab data when authenticated
   useEffect(() => {
     if (!admin) return;
     if (activeTab === 'overview') void loadOverview();
@@ -354,7 +374,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     else if (activeTab === 'settings') void loadSettings();
   };
 
-  // Auth submit handlers
+  // Auth handlers
   const handleSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -382,7 +402,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAcctEmail(res.admin.email);
       setAuthPassword('');
       setAuthConfirmPassword('');
-      showToast('success', 'Akun admin berhasil dibuat dan aktif.');
+      showToast('success', 'Akun admin berhasil dibuat dan langsung aktif.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Gagal membuat akun admin.');
     } finally {
@@ -516,7 +536,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showToast(
         'success',
         res.credited
-          ? `Status BinderPay: LUNAS. ${inv.coins} Koin otomatis masuk ke ${inv.studentName}.`
+          ? `Status BinderPay: LUNAS. +${inv.coins} Koin otomatis masuk ke ${inv.studentName}.`
           : `Status terbaru dari BinderPay: ${res.remoteStatus.toUpperCase()}.`
       );
       void loadInvoices();
@@ -547,7 +567,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         'success',
         targetStatus === 'paid'
           ? res.credited
-            ? `Invoice ditandai LUNAS dan +${inv.coins} Koin dikreditkan ke ${inv.studentName}.`
+            ? `Invoice ditandai LUNAS dan +${inv.coins} Koin masuk ke ${inv.studentName}.`
             : 'Invoice sudah berstatus LUNAS.'
           : `Status invoice diperbarui menjadi ${targetStatus.toUpperCase()}.`
       );
@@ -564,8 +584,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   // Settings save
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveSettings = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!settingsForm) return;
     setSettingsSaving(true);
     try {
@@ -639,7 +659,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
-  // Account update
   const handleUpdateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!acctCurrentPassword) {
@@ -684,7 +703,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return `${origin}${defaultCallbackPath}`;
   }, [settingsForm?.binderpayCallbackUrl, defaultCallbackPath]);
 
-  const navItems: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const navItems: {
+    id: AdminTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { id: 'members', label: 'Daftar Member', icon: Users },
     { id: 'invoices', label: 'Invoice & Pembayaran', icon: Receipt },
@@ -693,12 +716,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ];
 
   const activeTabLabel = navItems.find((n) => n.id === activeTab)?.label || 'Ringkasan';
+  const adminInitials = (admin?.name || 'AD')
+    .split(' ')
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() || '')
+    .join('');
 
   // Loading state
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans text-slate-900">
-        <div className="flex items-center gap-3 text-sm text-slate-600">
+      <div className="admin-shell h-[100dvh] w-full overflow-y-auto bg-[#F6F8FB] flex items-center justify-center p-6 text-slate-900">
+        <div className="flex items-center gap-3 text-sm font-medium text-slate-600">
           <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
           <span>Memeriksa sesi panel admin...</span>
         </div>
@@ -706,191 +734,196 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
   }
 
-  // Auth Gate (First-run Setup or Login)
+  // Auth Gate (Scrollable h-[100dvh] container)
   if (!admin) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6 font-sans text-slate-900">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-                <Shield className="w-5 h-5" />
+      <div className="admin-shell h-[100dvh] w-full overflow-y-auto overscroll-contain bg-[#F6F8FB] text-slate-900">
+        <div className="min-h-full flex flex-col items-center justify-center p-5 sm:p-8">
+          <div className="w-full max-w-[440px] bg-white border border-slate-200 rounded-2xl p-7 sm:p-8">
+            <div className="flex items-center justify-between gap-3 mb-7">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0B1120] text-white flex items-center justify-center shrink-0">
+                  <Shield className="w-5 h-5 text-blue-400" />
+                </div>
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900 leading-tight">
+                    Guru Les Console
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {needsSetup ? 'Inisialisasi Akun Super Admin' : 'Masuk ke Panel Pengelola'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="text-base font-semibold text-slate-900 leading-tight">
-                  Panel Admin Guru Les
-                </h1>
-                <p className="text-xs text-slate-500">
-                  {needsSetup ? 'Pengaturan Awal Akun Admin' : 'Masuk Pengelola Aplikasi'}
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={onBackToApp}
+                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                App Siswa
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onBackToApp}
-              className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              App Siswa
-            </button>
+
+            {needsSetup ? (
+              <form onSubmit={handleSetupSubmit} className="space-y-4">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-600 leading-relaxed">
+                  Belum ada akun admin terdaftar. Buat akun Super Admin pertama untuk mengelola
+                  member, transaksi BinderPay, paket koin, dan aturan aplikasi. Formulir ini
+                  otomatis terkunci setelah akun pertama aktif.
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Nama Lengkap Admin
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder="Contoh: Admin Utama"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Email Admin
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="admin@gurules.web.id"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Kata Sandi (minimal 8 karakter)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Minimal 8 karakter"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Konfirmasi Kata Sandi
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={authConfirmPassword}
+                    onChange={(e) => setAuthConfirmPassword(e.target.value)}
+                    placeholder="Ketik ulang kata sandi"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                {authError && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                    {authError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Buat Akun Admin & Masuk
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                {envOverrideActive && (
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
+                    Kredensial admin server aktif. Masuk menggunakan email dan kata sandi admin.
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Email Admin
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="admin@gurules.web.id"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Kata Sandi
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                {authError && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                    {authError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Masuk ke Dashboard
+                </button>
+              </form>
+            )}
           </div>
-
-          {needsSetup ? (
-            <form onSubmit={handleSetupSubmit} className="space-y-4">
-              <div className="rounded-lg bg-blue-50 border border-blue-200 p-3.5 text-xs text-blue-900 leading-relaxed">
-                Belum ada akun admin terdaftar. Buat akun Super Admin pertama untuk mengelola member,
-                invoice BinderPay, paket koin, dan pengaturan aplikasi. Formulir ini otomatis terkunci
-                setelah akun pertama dibuat.
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Nama Admin
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="Contoh: Admin Utama"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Email Admin
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="admin@domainkamu.id"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Kata Sandi (minimal 8 karakter)
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Minimal 8 karakter"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Ulangi Kata Sandi
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={authConfirmPassword}
-                  onChange={(e) => setAuthConfirmPassword(e.target.value)}
-                  placeholder="Ketik ulang kata sandi"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              {authError && (
-                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs text-rose-700">
-                  {authError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authSubmitting}
-                className="w-full h-10 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                Buat Akun Admin & Masuk
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              {envOverrideActive && (
-                <div className="rounded-lg bg-slate-100 border border-slate-200 px-3 py-2.5 text-xs text-slate-700">
-                  Kredensial admin server aktif. Masuk menggunakan email dan kata sandi admin yang
-                  telah dikonfigurasi.
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Email Admin
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="admin@domainkamu.id"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Kata Sandi
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi"
-                  className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                />
-              </div>
-
-              {authError && (
-                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs text-rose-700">
-                  {authError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authSubmitting}
-                className="w-full h-10 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                Masuk ke Dashboard
-              </button>
-            </form>
-          )}
         </div>
       </div>
     );
   }
 
-  // Authenticated Admin Workspace
+  // Authenticated Modern Admin Shell — h-[100dvh] flex with dedicated scrollable main pane
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex">
-      {/* Desktop Sidebar (248px) */}
-      <aside className="hidden lg:flex lg:flex-col w-62 shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
-        <div className="h-14 px-5 border-b border-slate-200 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+    <div className="admin-shell h-[100dvh] w-full overflow-hidden bg-[#F6F8FB] text-slate-900 flex">
+      {/* Desktop Sleek Dark-Slate Sidebar (256px) */}
+      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 h-full bg-[#0B1120] text-slate-200 border-r border-slate-800/80">
+        {/* Brand Header */}
+        <div className="h-16 px-5 border-b border-slate-800/80 flex items-center gap-3 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
             <Shield className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-900 truncate">Admin Guru Les</div>
-            <div className="text-[11px] text-slate-500 truncate">{admin.email}</div>
+            <div className="text-sm font-bold text-white tracking-tight truncate">
+              Guru Les Console
+            </div>
+            <div className="text-xs text-slate-400 truncate">Admin Workspace</div>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -899,36 +932,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                className={`w-full h-10 flex items-center gap-3 px-3 rounded-lg text-[13.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 space-y-1">
-          <button
-            type="button"
-            onClick={onBackToApp}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Kembali ke App Siswa</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>Keluar Admin</span>
-          </button>
+        {/* Admin Profile & Footer Actions */}
+        <div className="p-3 border-t border-slate-800/80 space-y-2 shrink-0">
+          <div className="px-3 py-2 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center shrink-0">
+              {adminInitials || 'AD'}
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">{admin.name}</div>
+              <div className="text-[11px] text-slate-400 truncate">{admin.email}</div>
+            </div>
+          </div>
+
+          <div className="pt-1 border-t border-slate-800/80 space-y-0.5">
+            <button
+              type="button"
+              onClick={onBackToApp}
+              className="w-full h-9 flex items-center gap-2.5 px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>Kembali ke App Siswa</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full h-9 flex items-center gap-2.5 px-3 rounded-lg text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Keluar Admin</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -936,26 +982,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-64 max-w-[80vw] bg-white h-full border-r border-slate-200 flex flex-col z-10">
-            <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+          <div className="relative w-72 max-w-[82vw] bg-[#0B1120] text-slate-200 h-full flex flex-col z-10 border-r border-slate-800">
+            <div className="h-16 px-4 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
                   <Shield className="w-4 h-4" />
                 </div>
-                <span className="text-sm font-semibold">Admin Guru Les</span>
+                <span className="text-sm font-bold text-white">Guru Les Console</span>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup menu"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -967,23 +1014,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+                    className={`w-full h-11 flex items-center gap-3 px-3 rounded-lg text-sm font-medium cursor-pointer ${
                       active
-                        ? 'bg-blue-50 text-blue-700'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-4 h-4 shrink-0" />
                     <span>{item.label}</span>
                   </button>
                 );
               })}
             </nav>
-            <div className="p-3 border-t border-slate-200 space-y-1">
+            <div className="p-3 border-t border-slate-800 space-y-1">
               <button
                 type="button"
                 onClick={onBackToApp}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="w-full h-10 flex items-center gap-2.5 px-3 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>App Siswa</span>
@@ -991,7 +1038,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                className="w-full h-10 flex items-center gap-2.5 px-3 rounded-lg text-sm font-medium text-rose-400 hover:bg-rose-950/50 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Keluar Admin</span>
@@ -1001,1309 +1048,1472 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* 3-zone Top Bar */}
-        <header className="h-14 sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+      {/* Right Workspace Column — fixed height with independently scrollable <main> */}
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        {/* Top Bar (1-row, clean breadcrumb + 1-2 single-line actions) */}
+        <header className="h-16 shrink-0 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
-              aria-label="Buka menu"
+              className="lg:hidden h-9 w-9 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Buka navigasi"
             >
               <Menu className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline">Admin</span>
+              <span className="text-slate-400 font-medium hidden sm:inline">Console</span>
               <span className="text-slate-300 hidden sm:inline">/</span>
-              <h2 className="font-semibold text-slate-900 truncate">{activeTabLabel}</h2>
+              <h1 className="text-base font-bold text-slate-900 truncate">{activeTabLabel}</h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {activeTab !== 'account' && (
+          <div className="flex items-center gap-2.5 shrink-0">
+            {activeTab === 'settings' && settingsForm ? (
+              <button
+                type="button"
+                disabled={settingsSaving}
+                onClick={() => void handleSaveSettings()}
+                className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {settingsSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>Simpan Pengaturan</span>
+              </button>
+            ) : activeTab !== 'account' ? (
               <button
                 type="button"
                 onClick={handleRefreshCurrent}
-                className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Muat Ulang</span>
+                <span>Muat Ulang</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onBackToApp}
-              className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer lg:hidden"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>App</span>
-            </button>
+            ) : null}
           </div>
         </header>
 
-        {/* Inline Toast Banner */}
-        {toast && (
-          <div className="px-4 sm:px-6 pt-4">
-            <div
-              className={`max-w-7xl mx-auto rounded-lg border px-4 py-2.5 text-sm flex items-center justify-between gap-3 ${
-                toast.kind === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-800'
-              }`}
-            >
-              <span>{toast.message}</span>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                className="p-0.5 hover:opacity-75 cursor-pointer"
+        {/* Scrollable Workspace Viewport */}
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <div className="max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
+            {/* Inline Toast Notification */}
+            {toast && (
+              <div
+                className={`rounded-xl border px-4 py-3 text-sm font-medium flex items-center justify-between gap-3 ${
+                  toast.kind === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+                role="status"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+                <span>{toast.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setToast(null)}
+                  className="p-1 hover:opacity-70 cursor-pointer"
+                  aria-label="Tutup notifikasi"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
-        {/* Active Tab View */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
-          {/* ===================== TAB 1: OVERVIEW ===================== */}
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
-              {overviewLoading && !overview ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-12 flex items-center justify-center gap-2.5 text-sm text-slate-500">
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                  <span>Memuat statistik...</span>
+            {/* ===================== TAB 1: OVERVIEW ===================== */}
+            {activeTab === 'overview' && (
+              <div className="space-y-6">
+                {/* Executive Heading */}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div>
+                    <h2 className="text-2xl font-bold text-slate-900">
+                      Ringkasan Operasional
+                    </h2>
+                    <p className="text-sm text-slate-500 mt-1">
+                      {formatTodayIndo()} · Gateway{' '}
+                      <span className="font-semibold text-slate-700">
+                        {overview?.paymentMode === 'binderpay'
+                          ? 'BinderPay Aktif'
+                          : 'Simulasi Sandbox'}
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    Atur BinderPay & Koin
+                  </button>
                 </div>
-              ) : overview ? (
-                <>
-                  {/* 4-Card KPI Strip */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                    <div className="bg-white border border-slate-200 rounded-xl p-5">
-                      <div className="text-xs font-medium text-slate-500">Total Member</div>
-                      <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
-                        {formatNumber(overview.stats.totalMembers)}
-                      </div>
-                      <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
-                        +{formatNumber(overview.stats.newMembersToday)} member baru hari ini
-                      </div>
-                    </div>
 
-                    <div className="bg-white border border-slate-200 rounded-xl p-5">
-                      <div className="text-xs font-medium text-slate-500">Total Omset (Lunas)</div>
-                      <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
-                        {formatRupiah(overview.stats.totalRevenueIdr)}
+                {overviewLoading && !overview ? (
+                  <div className="bg-white border border-slate-200 rounded-xl p-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div key={i} className="space-y-2.5">
+                        <div className="h-3 w-24 rounded bg-slate-100" />
+                        <div className="h-8 w-32 rounded bg-slate-200" />
+                        <div className="h-3 w-36 rounded bg-slate-100" />
                       </div>
-                      <div className="mt-1.5 text-xs text-emerald-700 tabular-nums">
-                        Hari ini: {formatRupiah(overview.stats.revenueTodayIdr)}
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-slate-200 rounded-xl p-5">
-                      <div className="text-xs font-medium text-slate-500">Status Invoice</div>
-                      <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
-                        {formatNumber(overview.stats.paidInvoices)}
-                        <span className="text-sm font-normal text-slate-400">
-                          {' '}
-                          / {formatNumber(overview.stats.totalInvoices)}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
-                        {formatNumber(overview.stats.pendingInvoices)} menunggu ·{' '}
-                        {formatNumber(overview.stats.expiredOrFailedInvoices)} gagal/kedaluwarsa
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-slate-200 rounded-xl p-5">
-                      <div className="text-xs font-medium text-slate-500">Soal & Koin Beredar</div>
-                      <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
-                        {formatNumber(overview.stats.totalHomeworkSolved)}{' '}
-                        <span className="text-sm font-normal text-slate-400">soal</span>
-                      </div>
-                      <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
-                        {formatNumber(overview.stats.totalCoinsInCirculation)} koin (
-                        {formatNumber(overview.stats.totalPaidCoins)} beli ·{' '}
-                        {formatNumber(overview.stats.totalFreeCoins)} gratis)
-                      </div>
-                    </div>
+                    ))}
                   </div>
-
-                  {/* Secondary Operational Bar */}
-                  <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                      <div>
-                        Gateway Pembayaran:{' '}
-                        <span className="font-semibold text-slate-900">
-                          {overview.paymentMode === 'binderpay'
-                            ? 'BinderPay Aktif'
-                            : 'Mode Simulasi Sandbox'}
-                        </span>
-                      </div>
-                      <div>
-                        Klaim Iklan Hari Ini:{' '}
-                        <span className="font-semibold text-slate-900 tabular-nums">
-                          {formatNumber(overview.stats.adClaimsToday)} kali
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('settings')}
-                      className="text-blue-600 hover:text-blue-700 font-medium cursor-pointer"
-                    >
-                      Kelola Pengaturan →
-                    </button>
-                  </div>
-
-                  {/* Recent Invoices & Members */}
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                    {/* Recent Invoices */}
-                    <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                      <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-                        <h3 className="text-sm font-semibold text-slate-900">Invoice Terbaru</h3>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('invoices')}
-                          className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
-                        >
-                          Lihat semua
-                        </button>
-                      </div>
-                      {overview.recentInvoices.length === 0 ? (
-                        <div className="p-8 text-center text-sm text-slate-500">
-                          Belum ada transaksi invoice.
+                ) : overview ? (
+                  <>
+                    {/* Single-Elevation Unified 4-Column Metric Strip */}
+                    <section className="bg-white border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+                      <div className="p-5 sm:p-6">
+                        <div className="text-xs font-medium text-slate-500">Total Member</div>
+                        <div className="mt-2 text-3xl font-bold text-slate-900 tabular-nums tracking-tight">
+                          {formatNumber(overview.stats.totalMembers)}
                         </div>
-                      ) : (
-                        <div className="divide-y divide-slate-100">
-                          {overview.recentInvoices.map((inv) => {
-                            const st = paymentStatusLabel(inv.status);
-                            return (
-                              <div
-                                key={inv.id}
-                                className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                        <div className="mt-2 text-xs text-slate-500 tabular-nums">
+                          +{formatNumber(overview.stats.newMembersToday)} pendaftaran hari ini
+                        </div>
+                      </div>
+
+                      <div className="p-5 sm:p-6">
+                        <div className="text-xs font-medium text-slate-500">Omset Lunas</div>
+                        <div className="mt-2 text-3xl font-bold text-slate-900 tabular-nums tracking-tight">
+                          {formatRupiah(overview.stats.totalRevenueIdr)}
+                        </div>
+                        <div className="mt-2 text-xs font-medium text-emerald-700 tabular-nums">
+                          Hari ini {formatRupiah(overview.stats.revenueTodayIdr)}
+                        </div>
+                      </div>
+
+                      <div className="p-5 sm:p-6">
+                        <div className="text-xs font-medium text-slate-500">Invoice Lunas</div>
+                        <div className="mt-2 text-3xl font-bold text-slate-900 tabular-nums tracking-tight">
+                          {formatNumber(overview.stats.paidInvoices)}
+                          <span className="text-base font-medium text-slate-400">
+                            {' '}
+                            / {formatNumber(overview.stats.totalInvoices)}
+                          </span>
+                        </div>
+                        <div className="mt-2 text-xs text-slate-500 tabular-nums">
+                          {formatNumber(overview.stats.pendingInvoices)} menunggu ·{' '}
+                          {formatNumber(overview.stats.expiredOrFailedInvoices)} kedaluwarsa/gagal
+                        </div>
+                      </div>
+
+                      <div className="p-5 sm:p-6">
+                        <div className="text-xs font-medium text-slate-500">Soal & Koin Beredar</div>
+                        <div className="mt-2 text-3xl font-bold text-slate-900 tabular-nums tracking-tight">
+                          {formatNumber(overview.stats.totalHomeworkSolved)}
+                          <span className="text-sm font-medium text-slate-400"> soal</span>
+                        </div>
+                        <div className="mt-2 text-xs text-slate-500 tabular-nums">
+                          {formatNumber(overview.stats.totalCoinsInCirculation)} koin ·{' '}
+                          {formatNumber(overview.stats.adClaimsToday)} klaim iklan hari ini
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Coin Split Summary Line */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                        <span>
+                          Koin Beli beredar:{' '}
+                          <strong className="font-semibold text-slate-800">
+                            {formatNumber(overview.stats.totalPaidCoins)}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Koin Gratis beredar:{' '}
+                          <strong className="font-semibold text-slate-800">
+                            {formatNumber(overview.stats.totalFreeCoins)}
+                          </strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('invoices')}
+                        className="font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        Buka semua transaksi
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Recent Invoices & Members */}
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                          <h3 className="text-sm font-bold text-slate-900">Invoice Terbaru</h3>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('invoices')}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                          >
+                            Lihat semua
+                          </button>
+                        </div>
+                        {overview.recentInvoices.length === 0 ? (
+                          <div className="p-8 text-center text-sm text-slate-500">
+                            Belum ada transaksi invoice. Invoice akan muncul di sini saat siswa
+                            membeli paket koin.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100">
+                            {overview.recentInvoices.map((inv) => {
+                              const st = paymentStatusMeta(inv.status);
+                              return (
+                                <button
+                                  key={inv.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedInvoice(inv);
+                                    setActiveTab('invoices');
+                                  }}
+                                  className="w-full text-left px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-slate-900 truncate">
+                                      {inv.studentName}
+                                    </div>
+                                    <div className="text-xs text-slate-500 mt-0.5 truncate">
+                                      {inv.packageName} ·{' '}
+                                      <span className="font-mono text-[11px]">{inv.partnerRef}</span>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <div className="text-sm font-bold text-slate-900 tabular-nums">
+                                      {formatRupiah(inv.amountIdr)}
+                                    </div>
+                                    <div className={`text-xs font-semibold mt-0.5 ${st.textTone}`}>
+                                      {st.label}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+
+                      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                          <h3 className="text-sm font-bold text-slate-900">Member Terbaru</h3>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('members')}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                          >
+                            Lihat semua
+                          </button>
+                        </div>
+                        {overview.recentMembers.length === 0 ? (
+                          <div className="p-8 text-center text-sm text-slate-500">
+                            Belum ada member terdaftar. Akun siswa baru akan tampil otomatis di
+                            sini.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100">
+                            {overview.recentMembers.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab('members');
+                                  void openMemberDetail(m.id);
+                                }}
+                                className="w-full text-left px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors cursor-pointer"
                               >
                                 <div className="min-w-0">
-                                  <div className="text-sm font-medium text-slate-900 truncate">
-                                    {inv.studentName}
+                                  <div className="text-sm font-semibold text-slate-900 truncate">
+                                    {m.name}
                                   </div>
-                                  <div className="text-xs text-slate-500 truncate">
-                                    {inv.packageName} · {inv.partnerRef}
+                                  <div className="text-xs text-slate-500 mt-0.5 truncate">
+                                    {m.gradeLabel} · {m.whatsapp || 'Tanpa WA'}
                                   </div>
                                 </div>
                                 <div className="text-right shrink-0">
-                                  <div className="text-sm font-semibold text-slate-900 tabular-nums">
-                                    {formatRupiah(inv.amountIdr)}
+                                  <div className="text-sm font-bold text-slate-900 tabular-nums">
+                                    {formatNumber(m.coins)} Koin
                                   </div>
-                                  <span
-                                    className={`inline-block mt-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded border ${st.tone}`}
-                                  >
-                                    {st.text}
-                                  </span>
+                                  <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                                    {formatNumber(m.homeworkCount)} soal selesai
+                                  </div>
                                 </div>
-                              </div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            )}
+
+            {/* ===================== TAB 2: MEMBERS ===================== */}
+            {activeTab === 'members' && (
+              <div className="space-y-5">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div>
+                    <h2 className="text-2xl font-bold text-slate-900">Daftar Member</h2>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Kelola akun siswa, saldo koin beli & gratis, riwayat transaksi, dan reset
+                      sandi.
+                    </p>
+                  </div>
+                  <div className="text-xs font-medium text-slate-500 tabular-nums">
+                    Menampilkan <strong className="text-slate-900">{members.length}</strong> member
+                  </div>
+                </div>
+
+                {/* Search + Segmented Stage Filter */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void loadMembers(memberSearch, memberStage);
+                    }}
+                    className="flex items-center gap-2 flex-1 max-w-md"
+                  >
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                        placeholder="Cari nama, nomor WhatsApp, atau kelas..."
+                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      Cari
+                    </button>
+                  </form>
+
+                  <div className="inline-flex rounded-lg bg-slate-100 p-1 self-start md:self-auto">
+                    {(['ALL', 'SD', 'SMP', 'SMA', 'SMK'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => {
+                          setMemberStage(st);
+                          void loadMembers(memberSearch, st);
+                        }}
+                        className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          memberStage === st
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {st === 'ALL' ? 'Semua' : st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Members Table */}
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  {membersLoading ? (
+                    <div className="p-6 space-y-3">
+                      {[1, 2, 3, 4].map((r) => (
+                        <div key={r} className="h-11 rounded-lg bg-slate-100" />
+                      ))}
+                    </div>
+                  ) : members.length === 0 ? (
+                    <div className="p-12 text-center space-y-2">
+                      <p className="text-sm font-semibold text-slate-900">
+                        Belum ada member yang cocok
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Coba ubah kata kunci pencarian atau pilih filter jenjang lainnya.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
+                            <th className="py-3 px-4">Member</th>
+                            <th className="py-3 px-4">Jenjang & Kelas</th>
+                            <th className="py-3 px-4 text-right">Saldo Koin</th>
+                            <th className="py-3 px-4 text-right">Soal</th>
+                            <th className="py-3 px-4 text-right">Total Belanja</th>
+                            <th className="py-3 px-4">Terdaftar</th>
+                            <th className="py-3 px-4 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                          {members.map((m) => (
+                            <tr key={m.id} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="py-3.5 px-4">
+                                <div className="font-semibold text-slate-900">{m.name}</div>
+                                <div className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+                                  {m.whatsapp || '—'}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="font-medium text-slate-800">{m.gradeLabel}</div>
+                                <div className="text-xs text-slate-500 mt-0.5">
+                                  {m.stage} · {m.fase}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                <div className="font-bold text-slate-900">
+                                  {formatNumber(m.coins)}
+                                </div>
+                                <div className="text-xs text-slate-500 mt-0.5">
+                                  {formatNumber(m.paidCoins)} beli · {formatNumber(m.freeCoins)}{' '}
+                                  gratis
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums font-medium text-slate-700">
+                                {formatNumber(m.homeworkCount)}
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                <div className="font-semibold text-slate-900">
+                                  {formatRupiah(m.totalSpentIdr)}
+                                </div>
+                                <div className="text-xs text-slate-500 mt-0.5">
+                                  {formatNumber(m.paidOrderCount)} lunas
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                {formatDateTime(m.createdAt)}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openMemberDetail(m.id)}
+                                    className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    Detail
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCoinModalMember(m);
+                                      setCoinDelta('10');
+                                      setCoinBucket('paid');
+                                      setCoinNote('Bonus / penyesuaian manual Admin');
+                                    }}
+                                    className="h-8 px-2.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Coins className="w-3.5 h-3.5" />
+                                    Koin
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPwModalMember(m);
+                                      setResetPasswordValue('');
+                                    }}
+                                    className="h-8 w-8 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 inline-flex items-center justify-center cursor-pointer"
+                                    title="Reset kata sandi member"
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ===================== TAB 3: INVOICES ===================== */}
+            {activeTab === 'invoices' && (
+              <div className="space-y-5">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div>
+                    <h2 className="text-2xl font-bold text-slate-900">Invoice & Pembayaran</h2>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Pantau seluruh transaksi QRIS & Virtual Account, sinkronkan status BinderPay,
+                      atau konfirmasi manual.
+                    </p>
+                  </div>
+                  <div className="text-xs font-medium text-slate-500 tabular-nums">
+                    Total ditampilkan:{' '}
+                    <strong className="text-slate-900">{invoices.length}</strong> invoice
+                  </div>
+                </div>
+
+                {/* Search + Status Filter */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void loadInvoices(invoiceSearch, invoiceStatusFilter);
+                    }}
+                    className="flex items-center gap-2 flex-1 max-w-md"
+                  >
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={invoiceSearch}
+                        onChange={(e) => setInvoiceSearch(e.target.value)}
+                        placeholder="Cari referensi, nama member, WA, atau paket..."
+                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      Cari
+                    </button>
+                  </form>
+
+                  <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 self-start lg:self-auto">
+                    {(
+                      [
+                        ['all', 'Semua'],
+                        ['paid', 'Lunas'],
+                        ['pending', 'Menunggu'],
+                        ['expired', 'Kedaluwarsa'],
+                        ['failed', 'Gagal'],
+                      ] as const
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => {
+                          setInvoiceStatusFilter(val);
+                          void loadInvoices(invoiceSearch, val);
+                        }}
+                        className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          invoiceStatusFilter === val
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Invoices Table */}
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  {invoicesLoading ? (
+                    <div className="p-6 space-y-3">
+                      {[1, 2, 3, 4].map((r) => (
+                        <div key={r} className="h-11 rounded-lg bg-slate-100" />
+                      ))}
+                    </div>
+                  ) : invoices.length === 0 ? (
+                    <div className="p-12 text-center space-y-2">
+                      <p className="text-sm font-semibold text-slate-900">
+                        Belum ada invoice ditemukan
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Transaksi top-up koin dari siswa akan tercatat otomatis di tabel ini.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
+                            <th className="py-3 px-4">Referensi</th>
+                            <th className="py-3 px-4">Member</th>
+                            <th className="py-3 px-4">Paket</th>
+                            <th className="py-3 px-4 text-right">Nominal</th>
+                            <th className="py-3 px-4">Metode</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4">Waktu</th>
+                            <th className="py-3 px-4 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                          {invoices.map((inv) => {
+                            const st = paymentStatusMeta(inv.status);
+                            const busy = invoiceActionBusyId === inv.id;
+                            return (
+                              <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-3.5 px-4">
+                                  <div className="font-mono text-xs font-semibold text-slate-900">
+                                    {inv.partnerRef}
+                                  </div>
+                                  {inv.externalRef && inv.externalRef !== inv.partnerRef && (
+                                    <div className="font-mono text-[11px] text-slate-400 truncate max-w-[170px] mt-0.5">
+                                      {inv.externalRef}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="font-semibold text-slate-900">
+                                    {inv.studentName}
+                                  </div>
+                                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                                    {inv.studentWhatsApp || inv.studentGradeLabel}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="font-medium text-slate-800">
+                                    {inv.packageName}
+                                  </div>
+                                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                                    +{formatNumber(inv.coins)} Koin
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                  {formatRupiah(inv.amountIdr)}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="text-xs font-semibold text-slate-800">
+                                    {paymentMethodLabel(inv.paymentMethod)}
+                                  </div>
+                                  <div className="text-xs text-slate-500 mt-0.5">
+                                    {inv.provider === 'binderpay'
+                                      ? inv.isSandbox
+                                        ? 'BinderPay Sandbox'
+                                        : 'BinderPay Live'
+                                      : 'Simulasi'}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                  <span className={`text-xs font-bold ${st.textTone}`}>
+                                    {st.label}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                  <div>{formatDateTime(inv.createdAt)}</div>
+                                  {inv.paidAt && (
+                                    <div className="text-[11px] text-emerald-700 mt-0.5">
+                                      Lunas {formatDateTime(inv.paidAt)}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedInvoice(inv)}
+                                      className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                                    >
+                                      Detail
+                                    </button>
+                                    {inv.status === 'pending' && inv.provider === 'binderpay' && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void handleSyncInvoice(inv)}
+                                        className="h-8 px-2.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                      >
+                                        <RefreshCw
+                                          className={`w-3 h-3 ${busy ? 'animate-spin' : ''}`}
+                                        />
+                                        Cek
+                                      </button>
+                                    )}
+                                    {inv.status !== 'paid' && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void handleUpdateInvoiceStatus(inv, 'paid')}
+                                        className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 disabled:opacity-50 cursor-pointer"
+                                      >
+                                        Lunas
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
                             );
                           })}
-                        </div>
-                      )}
-                    </section>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
-                    {/* Recent Members */}
-                    <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                      <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-                        <h3 className="text-sm font-semibold text-slate-900">Member Terbaru</h3>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('members')}
-                          className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
-                        >
-                          Lihat semua
-                        </button>
-                      </div>
-                      {overview.recentMembers.length === 0 ? (
-                        <div className="p-8 text-center text-sm text-slate-500">
-                          Belum ada member terdaftar.
+            {/* ===================== TAB 4: SETTINGS ===================== */}
+            {activeTab === 'settings' && (
+              <div className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div>
+                    <h2 className="text-2xl font-bold text-slate-900">Pengaturan Sistem</h2>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Semua perubahan disimpan langsung ke database dan langsung berlaku untuk
+                      siswa.
+                    </p>
+                  </div>
+
+                  {/* Interactive Section Tabs */}
+                  <div className="inline-flex rounded-lg bg-slate-200/70 p-1 self-start sm:self-auto">
+                    {(
+                      [
+                        ['binderpay', 'BinderPay'],
+                        ['economy', 'Koin & Iklan'],
+                        ['packages', 'Paket Koin'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setSettingsSection(id)}
+                        className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          settingsSection === id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {settingsLoading || !settingsForm ? (
+                  <div className="bg-white border border-slate-200 rounded-xl p-8 space-y-4">
+                    <div className="h-5 w-48 rounded bg-slate-200" />
+                    <div className="h-10 w-full rounded bg-slate-100" />
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="h-10 rounded bg-slate-100" />
+                      <div className="h-10 rounded bg-slate-100" />
+                      <div className="h-10 rounded bg-slate-100" />
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveSettings} className="space-y-6">
+                    {/* SUB-SECTION 1: BINDERPAY */}
+                    {settingsSection === 'binderpay' && (
+                      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5">
+                            <CreditCard className="w-4 h-4 text-blue-600" />
+                            <div>
+                              <h3 className="text-base font-bold text-slate-900">
+                                Pembayaran BinderPay (QRIS & Virtual Account)
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Mode saat ini:{' '}
+                                <span
+                                  className={`font-semibold ${
+                                    paymentMode === 'binderpay'
+                                      ? 'text-emerald-700'
+                                      : 'text-amber-700'
+                                  }`}
+                                >
+                                  {paymentMode === 'binderpay'
+                                    ? 'BinderPay Aktif'
+                                    : 'Simulasi Sandbox (lengkapi Partner ID & Private Key)'}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
                         </div>
-                      ) : (
-                        <div className="divide-y divide-slate-100">
-                          {overview.recentMembers.map((m) => (
-                            <div
-                              key={m.id}
-                              className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-sm font-medium text-slate-900 truncate">
-                                  {m.name}
-                                </div>
-                                <div className="text-xs text-slate-500 truncate">
-                                  {m.gradeLabel} · {m.whatsapp || 'Tanpa WA'}
-                                </div>
+
+                        <div className="p-6 space-y-6">
+                          {/* Callback URL */}
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                              URL Callback / Webhook (Tempel di Dashboard BinderPay → Pengaturan
+                              Proyek)
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <code className="flex-1 h-10 flex items-center text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg px-3.5 text-slate-800 overflow-x-auto">
+                                {effectiveCallbackUrl}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() => void copyToClipboard('cb', effectiveCallbackUrl)}
+                                className="h-10 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                              >
+                                {copiedKey === 'cb' ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    Disalin
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    Salin URL
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-5 border-t border-slate-100">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Mode Environment
+                              </label>
+                              <select
+                                value={settingsForm.binderpayEnv}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    binderpayEnv:
+                                      e.target.value === 'production' ? 'production' : 'sandbox',
+                                  })
+                                }
+                                className={INPUT_CLASS}
+                              >
+                                <option value="sandbox">Sandbox (Uji Coba)</option>
+                                <option value="production">Production (Live)</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Partner ID (X-PARTNER-ID)
+                              </label>
+                              <input
+                                type="text"
+                                value={settingsForm.binderpayPartnerId}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    binderpayPartnerId: e.target.value,
+                                  })
+                                }
+                                placeholder="Contoh: partner_xxxxx"
+                                className={`${INPUT_CLASS} font-mono`}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Default Channel Virtual Account
+                              </label>
+                              <select
+                                value={settingsForm.binderpayVaChannel}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    binderpayVaChannel: e.target.value,
+                                  })
+                                }
+                                className={INPUT_CLASS}
+                              >
+                                {VA_CHANNEL_OPTIONS.map((ch) => (
+                                  <option key={ch} value={ch}>
+                                    {ch}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Custom Callback URL (Opsional, HTTPS)
+                              </label>
+                              <input
+                                type="url"
+                                value={settingsForm.binderpayCallbackUrl}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    binderpayCallbackUrl: e.target.value,
+                                  })
+                                }
+                                placeholder="Kosongkan untuk pakai domain otomatis"
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Custom Base URL API (Opsional, HTTPS)
+                              </label>
+                              <input
+                                type="url"
+                                value={settingsForm.binderpayBaseUrl}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    binderpayBaseUrl: e.target.value,
+                                  })
+                                }
+                                placeholder="Default: api.binderpay.id / api-sandbox.binderpay.id"
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Write-only RSA Keys */}
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-5 border-t border-slate-100">
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <label className="text-xs font-semibold text-slate-700">
+                                  Merchant RSA Private Key (PEM)
+                                </label>
+                                {secretStatus && (
+                                  <span
+                                    className={`text-xs font-semibold ${
+                                      secretSourceMeta(secretStatus.binderpayPrivateKeySource).tone
+                                    }`}
+                                  >
+                                    {secretSourceMeta(secretStatus.binderpayPrivateKeySource).label}
+                                  </span>
+                                )}
                               </div>
-                              <div className="text-right shrink-0">
-                                <div className="text-sm font-semibold text-slate-900 tabular-nums">
-                                  {formatNumber(m.coins)} Koin
-                                </div>
-                                <div className="text-[11px] text-slate-500 tabular-nums">
-                                  {formatNumber(m.homeworkCount)} soal
-                                </div>
+                              <textarea
+                                rows={5}
+                                value={binderpayPrivateKeyInput}
+                                onChange={(e) => {
+                                  setBinderpayPrivateKeyInput(e.target.value);
+                                  setClearPrivateKey(false);
+                                }}
+                                placeholder={
+                                  secretStatus?.hasBinderpayPrivateKey
+                                    ? 'Private key sudah tersimpan aman. Tempel key baru jika ingin mengganti.'
+                                    : '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'
+                                }
+                                className={TEXTAREA_CLASS}
+                              />
+                              {secretStatus?.binderpayPrivateKeySource === 'db' && (
+                                <label className="mt-2 inline-flex items-center gap-2 text-xs font-medium text-rose-600 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={clearPrivateKey}
+                                    onChange={(e) => setClearPrivateKey(e.target.checked)}
+                                  />
+                                  Hapus Private Key di database saat simpan
+                                </label>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <label className="text-xs font-semibold text-slate-700">
+                                  BinderPay Public Key Webhook (PEM)
+                                </label>
+                                {secretStatus && (
+                                  <span
+                                    className={`text-xs font-semibold ${
+                                      secretSourceMeta(secretStatus.binderpayPublicKeySource).tone
+                                    }`}
+                                  >
+                                    {secretSourceMeta(secretStatus.binderpayPublicKeySource).label}
+                                  </span>
+                                )}
+                              </div>
+                              <textarea
+                                rows={5}
+                                value={binderpayPublicKeyInput}
+                                onChange={(e) => {
+                                  setBinderpayPublicKeyInput(e.target.value);
+                                  setClearPublicKey(false);
+                                }}
+                                placeholder={
+                                  secretStatus?.hasBinderpayPublicKey
+                                    ? 'Public key webhook sudah tersimpan aman. Tempel key baru jika ingin mengganti.'
+                                    : '-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----'
+                                }
+                                className={TEXTAREA_CLASS}
+                              />
+                              {secretStatus?.binderpayPublicKeySource === 'db' && (
+                                <label className="mt-2 inline-flex items-center gap-2 text-xs font-medium text-rose-600 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={clearPublicKey}
+                                    onChange={(e) => setClearPublicKey(e.target.checked)}
+                                  />
+                                  Hapus Public Key di database saat simpan
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </section>
+                    )}
+
+                    {/* SUB-SECTION 2: COIN ECONOMY & REWARDED ADS */}
+                    {settingsSection === 'economy' && (
+                      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="px-6 py-5 border-b border-slate-200 flex items-center gap-2.5">
+                          <Coins className="w-4 h-4 text-blue-600" />
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              Aturan Aplikasi, Koin & Koin Gratis (Iklan)
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Atur identitas aplikasi, biaya per soal, bonus daftar, dan batas
+                              harian koin gratis dari iklan.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="p-6 space-y-6">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Nama Aplikasi
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={40}
+                                value={settingsForm.appName}
+                                onChange={(e) =>
+                                  setSettingsForm({ ...settingsForm, appName: e.target.value })
+                                }
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Bonus Daftar Baru (Koin)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={1000}
+                                value={settingsForm.welcomeBonusCoins}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    welcomeBonusCoins: Number(e.target.value) || 0,
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Biaya 1 Soal PR (Koin)
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={settingsForm.solveCostCoins}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    solveCostCoins: Math.max(1, Number(e.target.value) || 1),
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-5 border-t border-slate-100">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Reward per Iklan (Koin)
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={settingsForm.adRewardCoins}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    adRewardCoins: Math.max(1, Number(e.target.value) || 1),
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Batas Koin Gratis / Hari
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={settingsForm.adRewardDailyCap}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    adRewardDailyCap: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Cooldown Antar Iklan (detik)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={3600}
+                                value={settingsForm.adRewardCooldownSeconds}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    adRewardCooldownSeconds: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Durasi Tonton (detik)
+                              </label>
+                              <input
+                                type="number"
+                                min={5}
+                                max={120}
+                                value={settingsForm.adRewardWatchSeconds}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    adRewardWatchSeconds: Math.max(
+                                      5,
+                                      Number(e.target.value) || 5
+                                    ),
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-5 border-t border-slate-100">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Direct Link Jaringan Iklan (HTTPS)
+                              </label>
+                              <input
+                                type="url"
+                                value={settingsForm.adRewardDirectLink}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    adRewardDirectLink: e.target.value,
+                                  })
+                                }
+                                placeholder="https://... (kosongkan untuk mode simulasi iklan)"
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <label className="text-xs font-semibold text-slate-700">
+                                  Ad Postback Secret (Opsional S2S)
+                                </label>
+                                {secretStatus && (
+                                  <span
+                                    className={`text-xs font-semibold ${
+                                      secretSourceMeta(secretStatus.adPostbackSecretSource).tone
+                                    }`}
+                                  >
+                                    {secretSourceMeta(secretStatus.adPostbackSecretSource).label}
+                                  </span>
+                                )}
+                              </div>
+                              <input
+                                type="password"
+                                value={adPostbackSecretInput}
+                                onChange={(e) => {
+                                  setAdPostbackSecretInput(e.target.value);
+                                  setClearAdSecret(false);
+                                }}
+                                placeholder={
+                                  secretStatus?.hasAdPostbackSecret
+                                    ? 'Secret tersimpan (isi untuk mengganti)'
+                                    : 'Masukkan secret postback S2S'
+                                }
+                                className={INPUT_CLASS}
+                              />
+                              {secretStatus?.adPostbackSecretSource === 'db' && (
+                                <label className="mt-2 inline-flex items-center gap-2 text-xs font-medium text-rose-600 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={clearAdSecret}
+                                    onChange={(e) => setClearAdSecret(e.target.checked)}
+                                  />
+                                  Hapus Postback Secret dari database saat simpan
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </section>
+                    )}
+
+                    {/* SUB-SECTION 3: EDITABLE COIN PACKAGES */}
+                    {settingsSection === 'packages' && (
+                      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">
+                              Paket Koin (Toko Koin Siswa)
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Kelola harga, jumlah koin, dan paket favorit yang ditampilkan saat
+                              siswa top-up.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={addPackageRow}
+                            disabled={settingsForm.packages.length >= 8}
+                            className="h-9 px-3.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Tambah Paket
+                          </button>
+                        </div>
+
+                        <div className="divide-y divide-slate-200">
+                          {settingsForm.packages.map((pkg, idx) => (
+                            <div
+                              key={`${pkg.id}-${idx}`}
+                              className="p-5 sm:px-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-end"
+                            >
+                              <div className="md:col-span-3">
+                                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                                  Nama Paket
+                                </label>
+                                <input
+                                  type="text"
+                                  value={pkg.name}
+                                  onChange={(e) => updatePackageField(idx, 'name', e.target.value)}
+                                  className={INPUT_CLASS}
+                                />
+                              </div>
+                              <div className="md:col-span-2">
+                                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                                  Jumlah Koin
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={pkg.coins}
+                                  onChange={(e) =>
+                                    updatePackageField(
+                                      idx,
+                                      'coins',
+                                      Math.max(1, Number(e.target.value) || 1)
+                                    )
+                                  }
+                                  className={`${INPUT_CLASS} tabular-nums`}
+                                />
+                              </div>
+                              <div className="md:col-span-2">
+                                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                                  Harga (Rp)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1000}
+                                  step={500}
+                                  value={pkg.priceIdr}
+                                  onChange={(e) =>
+                                    updatePackageField(
+                                      idx,
+                                      'priceIdr',
+                                      Math.max(1000, Number(e.target.value) || 1000)
+                                    )
+                                  }
+                                  className={`${INPUT_CLASS} tabular-nums`}
+                                />
+                              </div>
+                              <div className="md:col-span-3">
+                                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                                  Keterangan / Tagline
+                                </label>
+                                <input
+                                  type="text"
+                                  value={pkg.tagline}
+                                  onChange={(e) =>
+                                    updatePackageField(idx, 'tagline', e.target.value)
+                                  }
+                                  className={INPUT_CLASS}
+                                />
+                              </div>
+                              <div className="md:col-span-2 h-10 flex items-center justify-between gap-2">
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(pkg.featured)}
+                                    onChange={(e) =>
+                                      updatePackageField(idx, 'featured', e.target.checked)
+                                    }
+                                  />
+                                  Favorit
+                                </label>
+                                <button
+                                  type="button"
+                                  disabled={settingsForm.packages.length <= 1}
+                                  onClick={() => removePackageRow(idx)}
+                                  className="h-9 w-9 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                                  title="Hapus paket"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
                               </div>
                             </div>
                           ))}
                         </div>
-                      )}
-                    </section>
-                  </div>
-                </>
-              ) : null}
-            </div>
-          )}
+                      </section>
+                    )}
 
-          {/* ===================== TAB 2: MEMBERS ===================== */}
-          {activeTab === 'members' && (
-            <div className="space-y-4">
-              {/* Toolbar */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void loadMembers(memberSearch, memberStage);
-                  }}
-                  className="flex items-center gap-2 flex-1 max-w-md"
-                >
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={memberSearch}
-                      onChange={(e) => setMemberSearch(e.target.value)}
-                      placeholder="Cari nama, nomor WhatsApp, atau kelas..."
-                      className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer"
-                  >
-                    Cari
-                  </button>
-                </form>
-
-                {/* Segmented Stage Filter */}
-                <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 self-start md:self-auto">
-                  {(['ALL', 'SD', 'SMP', 'SMA', 'SMK'] as const).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => {
-                        setMemberStage(st);
-                        void loadMembers(memberSearch, st);
-                      }}
-                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                        memberStage === st
-                          ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {st === 'ALL' ? 'Semua' : st}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Members Table */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                {membersLoading ? (
-                  <div className="p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Memuat daftar member...</span>
-                  </div>
-                ) : members.length === 0 ? (
-                  <div className="p-10 text-center text-sm text-slate-500">
-                    Tidak ada member yang sesuai filter pencarian.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-4">Member</th>
-                          <th className="py-3 px-4">Kelas</th>
-                          <th className="py-3 px-4 text-right">Saldo Koin</th>
-                          <th className="py-3 px-4 text-right">Soal</th>
-                          <th className="py-3 px-4 text-right">Total Belanja</th>
-                          <th className="py-3 px-4">Terdaftar</th>
-                          <th className="py-3 px-4 text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-sm">
-                        {members.map((m) => (
-                          <tr key={m.id} className="hover:bg-slate-50/70">
-                            <td className="py-3 px-4">
-                              <div className="font-medium text-slate-900">{m.name}</div>
-                              <div className="text-xs text-slate-500 tabular-nums">
-                                {m.whatsapp || '—'}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="text-slate-900">{m.gradeLabel}</div>
-                              <div className="text-xs text-slate-500">
-                                {m.stage} · {m.fase}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4 text-right tabular-nums">
-                              <div className="font-semibold text-slate-900">
-                                {formatNumber(m.coins)}
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                Beli {formatNumber(m.paidCoins)} · Gratis {formatNumber(m.freeCoins)}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4 text-right tabular-nums text-slate-700">
-                              {formatNumber(m.homeworkCount)}
-                            </td>
-                            <td className="py-3 px-4 text-right tabular-nums">
-                              <div className="font-medium text-slate-900">
-                                {formatRupiah(m.totalSpentIdr)}
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                {formatNumber(m.paidOrderCount)} order lunas
-                              </div>
-                            </td>
-                            <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
-                              {formatDateTime(m.createdAt)}
-                            </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void openMemberDetail(m.id)}
-                                  className="h-7 px-2.5 rounded-md border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  Detail
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCoinModalMember(m);
-                                    setCoinDelta('10');
-                                    setCoinBucket('paid');
-                                    setCoinNote('Bonus / penyesuaian manual Admin');
-                                  }}
-                                  className="h-7 px-2.5 rounded-md border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-xs font-medium text-blue-700 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Coins className="w-3.5 h-3.5" />
-                                  Koin
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setPwModalMember(m);
-                                    setResetPasswordValue('');
-                                  }}
-                                  className="h-7 px-2.5 rounded-md border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
-                                  title="Reset kata sandi member"
-                                >
-                                  <KeyRound className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ===================== TAB 3: INVOICES ===================== */}
-          {activeTab === 'invoices' && (
-            <div className="space-y-4">
-              {/* Toolbar */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void loadInvoices(invoiceSearch, invoiceStatusFilter);
-                  }}
-                  className="flex items-center gap-2 flex-1 max-w-md"
-                >
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={invoiceSearch}
-                      onChange={(e) => setInvoiceSearch(e.target.value)}
-                      placeholder="Cari no. referensi, member, WA, atau paket..."
-                      className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer"
-                  >
-                    Cari
-                  </button>
-                </form>
-
-                {/* Status Filter */}
-                <div className="inline-flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-slate-50 self-start lg:self-auto">
-                  {(
-                    [
-                      ['all', 'Semua'],
-                      ['paid', 'Lunas'],
-                      ['pending', 'Menunggu'],
-                      ['expired', 'Kedaluwarsa'],
-                      ['failed', 'Gagal'],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => {
-                        setInvoiceStatusFilter(val);
-                        void loadInvoices(invoiceSearch, val);
-                      }}
-                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                        invoiceStatusFilter === val
-                          ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Invoices Table */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                {invoicesLoading ? (
-                  <div className="p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Memuat data invoice...</span>
-                  </div>
-                ) : invoices.length === 0 ? (
-                  <div className="p-10 text-center text-sm text-slate-500">
-                    Belum ada invoice yang cocok dengan filter ini.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-4">Referensi</th>
-                          <th className="py-3 px-4">Member</th>
-                          <th className="py-3 px-4">Paket</th>
-                          <th className="py-3 px-4 text-right">Nominal</th>
-                          <th className="py-3 px-4">Metode</th>
-                          <th className="py-3 px-4">Status</th>
-                          <th className="py-3 px-4">Waktu</th>
-                          <th className="py-3 px-4 text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-sm">
-                        {invoices.map((inv) => {
-                          const st = paymentStatusLabel(inv.status);
-                          const busy = invoiceActionBusyId === inv.id;
-                          return (
-                            <tr key={inv.id} className="hover:bg-slate-50/70">
-                              <td className="py-3 px-4">
-                                <div className="font-mono text-xs font-medium text-slate-900">
-                                  {inv.partnerRef}
-                                </div>
-                                {inv.externalRef && inv.externalRef !== inv.partnerRef && (
-                                  <div className="font-mono text-[11px] text-slate-500 truncate max-w-[170px]">
-                                    {inv.externalRef}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="font-medium text-slate-900">{inv.studentName}</div>
-                                <div className="text-xs text-slate-500 tabular-nums">
-                                  {inv.studentWhatsApp || inv.studentGradeLabel}
-                                </div>
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="text-slate-900">{inv.packageName}</div>
-                                <div className="text-xs text-slate-500 tabular-nums">
-                                  +{formatNumber(inv.coins)} Koin
-                                </div>
-                              </td>
-                              <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                                {formatRupiah(inv.amountIdr)}
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="text-slate-800 text-xs font-medium">
-                                  {paymentMethodLabel(inv.paymentMethod)}
-                                </div>
-                                <div className="text-[11px] text-slate-500">
-                                  {inv.provider === 'binderpay'
-                                    ? inv.isSandbox
-                                      ? 'BinderPay Sandbox'
-                                      : 'BinderPay Live'
-                                    : 'Simulasi'}
-                                </div>
-                              </td>
-                              <td className="py-3 px-4 whitespace-nowrap">
-                                <span
-                                  className={`inline-block text-xs font-medium px-2 py-0.5 rounded border ${st.tone}`}
-                                >
-                                  {st.text}
-                                </span>
-                              </td>
-                              <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
-                                <div>{formatDateTime(inv.createdAt)}</div>
-                                {inv.paidAt && (
-                                  <div className="text-[11px] text-emerald-700">
-                                    Lunas: {formatDateTime(inv.paidAt)}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-3 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedInvoice(inv)}
-                                    className="h-7 px-2.5 rounded-md border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
-                                  >
-                                    Detail
-                                  </button>
-                                  {inv.status === 'pending' && inv.provider === 'binderpay' && (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => void handleSyncInvoice(inv)}
-                                      className="h-7 px-2.5 rounded-md border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-xs font-medium text-blue-700 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                                    >
-                                      <RefreshCw className={`w-3 h-3 ${busy ? 'animate-spin' : ''}`} />
-                                      Cek
-                                    </button>
-                                  )}
-                                  {inv.status !== 'paid' && (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => void handleUpdateInvoiceStatus(inv, 'paid')}
-                                      className="h-7 px-2.5 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-medium text-emerald-700 disabled:opacity-50 cursor-pointer"
-                                    >
-                                      Tandai Lunas
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ===================== TAB 4: SETTINGS ===================== */}
-          {activeTab === 'settings' && (
-            <div className="space-y-6">
-              {settingsLoading || !settingsForm ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                  <span>Memuat pengaturan...</span>
-                </div>
-              ) : (
-                <form onSubmit={handleSaveSettings} className="space-y-6">
-                  {/* Section 1: BinderPay Payment Gateway */}
-                  <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <CreditCard className="w-4 h-4 text-blue-600" />
-                        <h3 className="text-sm font-semibold text-slate-900">
-                          Pembayaran BinderPay (QRIS & Virtual Account)
-                        </h3>
-                      </div>
-                      <span
-                        className={`text-xs font-medium px-2 py-0.5 rounded border ${
-                          paymentMode === 'binderpay'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}
-                      >
-                        {paymentMode === 'binderpay' ? 'BinderPay Aktif' : 'Mode Simulasi Sandbox'}
-                      </span>
-                    </div>
-
-                    <div className="p-5 space-y-5">
-                      {/* Callback URL Box */}
-                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5">
-                        <div className="text-xs font-medium text-slate-700 mb-1">
-                          URL Callback / Webhook (Tempel di Dashboard BinderPay → Pengaturan Proyek)
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <code className="flex-1 text-xs font-mono bg-white border border-slate-200 rounded-md px-3 py-2 text-slate-800 overflow-x-auto">
-                            {effectiveCallbackUrl}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() => void copyToClipboard('cb', effectiveCallbackUrl)}
-                            className="h-9 px-3 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                          >
-                            {copiedKey === 'cb' ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                Disalin
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                Salin
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Mode Environment
-                          </label>
-                          <select
-                            value={settingsForm.binderpayEnv}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                binderpayEnv:
-                                  e.target.value === 'production' ? 'production' : 'sandbox',
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          >
-                            <option value="sandbox">Sandbox (Uji Coba)</option>
-                            <option value="production">Production (Live)</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Partner ID (X-PARTNER-ID)
-                          </label>
-                          <input
-                            type="text"
-                            value={settingsForm.binderpayPartnerId}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                binderpayPartnerId: e.target.value,
-                              })
-                            }
-                            placeholder="Contoh: partner_xxxxx"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Default Channel Virtual Account
-                          </label>
-                          <select
-                            value={settingsForm.binderpayVaChannel}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                binderpayVaChannel: e.target.value,
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          >
-                            {VA_CHANNEL_OPTIONS.map((ch) => (
-                              <option key={ch} value={ch}>
-                                {ch}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Custom Callback URL (Opsional, HTTPS)
-                          </label>
-                          <input
-                            type="url"
-                            value={settingsForm.binderpayCallbackUrl}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                binderpayCallbackUrl: e.target.value,
-                              })
-                            }
-                            placeholder="Kosongkan untuk pakai domain saat ini"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Custom Base URL API (Opsional, HTTPS)
-                          </label>
-                          <input
-                            type="url"
-                            value={settingsForm.binderpayBaseUrl}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                binderpayBaseUrl: e.target.value,
-                              })
-                            }
-                            placeholder="Default: api.binderpay.id / api-sandbox.binderpay.id"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Write-only RSA Keys */}
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-                        <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-xs font-medium text-slate-700">
-                              Merchant RSA Private Key (PEM)
-                            </label>
-                            {secretStatus && (
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  secretSourceLabel(secretStatus.binderpayPrivateKeySource).tone
-                                }`}
-                              >
-                                {secretSourceLabel(secretStatus.binderpayPrivateKeySource).text}
-                              </span>
-                            )}
-                          </div>
-                          <textarea
-                            rows={4}
-                            value={binderpayPrivateKeyInput}
-                            onChange={(e) => {
-                              setBinderpayPrivateKeyInput(e.target.value);
-                              setClearPrivateKey(false);
-                            }}
-                            placeholder={
-                              secretStatus?.hasBinderpayPrivateKey
-                                ? 'Key tersimpan dengan aman (tidak ditampilkan). Tempel key baru jika ingin mengganti.'
-                                : '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'
-                            }
-                            className="w-full p-2.5 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                          {secretStatus?.binderpayPrivateKeySource === 'db' && (
-                            <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-rose-600 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={clearPrivateKey}
-                                onChange={(e) => setClearPrivateKey(e.target.checked)}
-                              />
-                              Hapus Private Key tersimpan di database saat simpan
-                            </label>
-                          )}
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-xs font-medium text-slate-700">
-                              BinderPay Public Key untuk Verifikasi Webhook (PEM)
-                            </label>
-                            {secretStatus && (
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  secretSourceLabel(secretStatus.binderpayPublicKeySource).tone
-                                }`}
-                              >
-                                {secretSourceLabel(secretStatus.binderpayPublicKeySource).text}
-                              </span>
-                            )}
-                          </div>
-                          <textarea
-                            rows={4}
-                            value={binderpayPublicKeyInput}
-                            onChange={(e) => {
-                              setBinderpayPublicKeyInput(e.target.value);
-                              setClearPublicKey(false);
-                            }}
-                            placeholder={
-                              secretStatus?.hasBinderpayPublicKey
-                                ? 'Public key webhook tersimpan. Tempel key baru jika ingin mengganti.'
-                                : '-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----'
-                            }
-                            className="w-full p-2.5 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                          {secretStatus?.binderpayPublicKeySource === 'db' && (
-                            <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-rose-600 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={clearPublicKey}
-                                onChange={(e) => setClearPublicKey(e.target.checked)}
-                              />
-                              Hapus Public Key tersimpan di database saat simpan
-                            </label>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Section 2: Coin Economy & Rewarded Ads */}
-                  <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
-                      <Coins className="w-4 h-4 text-blue-600" />
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        Aturan Aplikasi, Koin & Koin Gratis (Iklan)
-                      </h3>
-                    </div>
-
-                    <div className="p-5 space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Nama Aplikasi
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={40}
-                            value={settingsForm.appName}
-                            onChange={(e) =>
-                              setSettingsForm({ ...settingsForm, appName: e.target.value })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Bonus Daftar Member Baru (Koin)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={1000}
-                            value={settingsForm.welcomeBonusCoins}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                welcomeBonusCoins: Number(e.target.value) || 0,
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Biaya Kerjakan 1 Soal (Koin)
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={settingsForm.solveCostCoins}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                solveCostCoins: Math.max(1, Number(e.target.value) || 1),
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Reward per Iklan (Koin)
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={20}
-                            value={settingsForm.adRewardCoins}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                adRewardCoins: Math.max(1, Number(e.target.value) || 1),
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Batas Koin Gratis / Hari
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={settingsForm.adRewardDailyCap}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                adRewardDailyCap: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Cooldown Iklan (detik)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={3600}
-                            value={settingsForm.adRewardCooldownSeconds}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                adRewardCooldownSeconds: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Durasi Tonton (detik)
-                          </label>
-                          <input
-                            type="number"
-                            min={5}
-                            max={120}
-                            value={settingsForm.adRewardWatchSeconds}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                adRewardWatchSeconds: Math.max(5, Number(e.target.value) || 5),
-                              })
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Direct Link Jaringan Iklan (HTTPS)
-                          </label>
-                          <input
-                            type="url"
-                            value={settingsForm.adRewardDirectLink}
-                            onChange={(e) =>
-                              setSettingsForm({
-                                ...settingsForm,
-                                adRewardDirectLink: e.target.value,
-                              })
-                            }
-                            placeholder="https://... (kosongkan untuk mode simulasi iklan)"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-xs font-medium text-slate-700">
-                              Ad Postback Secret (Opsional S2S)
-                            </label>
-                            {secretStatus && (
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  secretSourceLabel(secretStatus.adPostbackSecretSource).tone
-                                }`}
-                              >
-                                {secretSourceLabel(secretStatus.adPostbackSecretSource).text}
-                              </span>
-                            )}
-                          </div>
-                          <input
-                            type="password"
-                            value={adPostbackSecretInput}
-                            onChange={(e) => {
-                              setAdPostbackSecretInput(e.target.value);
-                              setClearAdSecret(false);
-                            }}
-                            placeholder={
-                              secretStatus?.hasAdPostbackSecret
-                                ? 'Secret tersimpan (isi untuk mengganti)'
-                                : 'Masukkan secret postback S2S'
-                            }
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                          />
-                          {secretStatus?.adPostbackSecretSource === 'db' && (
-                            <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-rose-600 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={clearAdSecret}
-                                onChange={(e) => setClearAdSecret(e.target.checked)}
-                              />
-                              Hapus Postback Secret dari database saat simpan
-                            </label>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Section 3: Editable Coin Packages */}
-                  <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-semibold text-slate-900">
-                          Daftar Paket Koin (Toko Koin Siswa)
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Perubahan harga dan jumlah koin langsung tampil di halaman isi koin siswa.
-                        </p>
-                      </div>
+                    {/* Bottom Action Footer */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 pt-2 pb-6">
+                      <p className="text-xs text-slate-500">
+                        Perubahan di semua tab pengaturan disimpan sekaligus saat kamu menekan
+                        Simpan.
+                      </p>
                       <button
-                        type="button"
-                        onClick={addPackageRow}
-                        disabled={settingsForm.packages.length >= 8}
-                        className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                        type="submit"
+                        disabled={settingsSaving}
+                        className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        Tambah Paket
+                        {settingsSaving ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Save className="w-4 h-4" />
+                        )}
+                        Simpan Semua Pengaturan
                       </button>
                     </div>
+                  </form>
+                )}
+              </div>
+            )}
 
-                    <div className="p-5 space-y-3">
-                      {settingsForm.packages.map((pkg, idx) => (
-                        <div
-                          key={`${pkg.id}-${idx}`}
-                          className="rounded-lg border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end bg-slate-50/50"
-                        >
-                          <div className="md:col-span-3">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Nama Paket
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.name}
-                              onChange={(e) => updatePackageField(idx, 'name', e.target.value)}
-                              className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-sm"
-                            />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Jumlah Koin
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={pkg.coins}
-                              onChange={(e) =>
-                                updatePackageField(idx, 'coins', Math.max(1, Number(e.target.value) || 1))
-                              }
-                              className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-sm tabular-nums"
-                            />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Harga (Rp)
-                            </label>
-                            <input
-                              type="number"
-                              min={1000}
-                              step={500}
-                              value={pkg.priceIdr}
-                              onChange={(e) =>
-                                updatePackageField(
-                                  idx,
-                                  'priceIdr',
-                                  Math.max(1000, Number(e.target.value) || 1000)
-                                )
-                              }
-                              className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-sm tabular-nums"
-                            />
-                          </div>
-                          <div className="md:col-span-3">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                              Tagline / Keterangan
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.tagline}
-                              onChange={(e) => updatePackageField(idx, 'tagline', e.target.value)}
-                              className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-sm"
-                            />
-                          </div>
-                          <div className="md:col-span-2 flex items-center justify-between gap-2">
-                            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(pkg.featured)}
-                                onChange={(e) => updatePackageField(idx, 'featured', e.target.checked)}
-                              />
-                              Favorit
-                            </label>
-                            <button
-                              type="button"
-                              disabled={settingsForm.packages.length <= 1}
-                              onClick={() => removePackageRow(idx)}
-                              className="p-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer"
-                              title="Hapus paket"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-
-                  {/* Save Bar */}
-                  <div className="flex items-center justify-end gap-3">
-                    <button
-                      type="submit"
-                      disabled={settingsSaving}
-                      className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
-                    >
-                      {settingsSaving ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Save className="w-4 h-4" />
-                      )}
-                      Simpan Semua Pengaturan
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* ===================== TAB 5: ADMIN ACCOUNT ===================== */}
-          {activeTab === 'account' && (
-            <div className="max-w-2xl space-y-6">
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            {/* ===================== TAB 5: ADMIN ACCOUNT ===================== */}
+            {activeTab === 'account' && (
+              <div className="max-w-2xl space-y-6">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Informasi Akun Admin</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Perbarui nama, email masuk, atau kata sandi panel admin.
+                  <h2 className="text-2xl font-bold text-slate-900">Akun Admin</h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Kelola nama, email login, dan kata sandi akses dashboard pengelola.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs">
-                  <div>
-                    <div className="text-slate-500">ID Admin</div>
-                    <div className="font-mono text-slate-900 mt-0.5">{admin.id}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500">Terdaftar</div>
-                    <div className="text-slate-900 mt-0.5 tabular-nums">
-                      {formatDateTime(admin.createdAt)}
-                    </div>
-                  </div>
-                </div>
-
-                <form onSubmit={handleUpdateAccount} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Nama Admin
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        minLength={2}
-                        value={acctName}
-                        onChange={(e) => setAcctName(e.target.value)}
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                      />
+                      ID Admin:{' '}
+                      <span className="font-mono font-semibold text-slate-900">{admin.id}</span>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Email Admin
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={acctEmail}
-                        onChange={(e) => setAcctEmail(e.target.value)}
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                      />
+                    <div className="tabular-nums">
+                      Terdaftar: {formatDateTime(admin.createdAt)}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Kata Sandi Saat Ini (wajib)
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={acctCurrentPassword}
-                        onChange={(e) => setAcctCurrentPassword(e.target.value)}
-                        placeholder="Verifikasi kata sandi lama"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                      />
+                  <form onSubmit={handleUpdateAccount} className="p-6 space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Nama Admin
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={acctName}
+                          onChange={(e) => setAcctName(e.target.value)}
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Email Admin
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={acctEmail}
+                          onChange={(e) => setAcctEmail(e.target.value)}
+                          className={INPUT_CLASS}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Kata Sandi Baru (opsional, min. 8 karakter)
-                      </label>
-                      <input
-                        type="password"
-                        minLength={8}
-                        value={acctNewPassword}
-                        onChange={(e) => setAcctNewPassword(e.target.value)}
-                        placeholder="Kosongkan jika tidak diubah"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                      />
-                    </div>
-                  </div>
 
-                  <div className="flex items-center justify-between pt-2">
-                    <button
-                      type="button"
-                      onClick={handleLogout}
-                      className="h-9 px-4 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Keluar Sesi Admin
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={acctSaving}
-                      className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      {acctSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      Simpan Perubahan Akun
-                    </button>
-                  </div>
-                </form>
-              </section>
-            </div>
-          )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Kata Sandi Saat Ini (wajib)
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={acctCurrentPassword}
+                          onChange={(e) => setAcctCurrentPassword(e.target.value)}
+                          placeholder="Verifikasi kata sandi lama"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Kata Sandi Baru (opsional, min. 8 karakter)
+                        </label>
+                        <input
+                          type="password"
+                          minLength={8}
+                          value={acctNewPassword}
+                          onChange={(e) => setAcctNewPassword(e.target.value)}
+                          placeholder="Kosongkan jika tidak diubah"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="h-10 px-4 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Keluar Sesi Admin
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={acctSaving}
+                        className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {acctSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Simpan Perubahan Akun
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            )}
+          </div>
         </main>
       </div>
 
       {/* ===================== MODAL: ADJUST MEMBER COINS ===================== */}
       {coinModalMember && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 shadow-lg">
-            <div className="flex items-center justify-between mb-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 mb-5">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Atur Saldo Koin Member</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <h3 className="text-base font-bold text-slate-900">Atur Saldo Koin Member</h3>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                   {coinModalMember.name} · Saldo saat ini {formatNumber(coinModalMember.coins)} Koin
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCoinModalMember(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2311,8 +2521,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <form onSubmit={handleCoinAdjustSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Jumlah Penyesuaian (gunakan angka negatif untuk mengurangi)
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Jumlah Penyesuaian (angka negatif untuk mengurangi)
                 </label>
                 <input
                   type="number"
@@ -2320,18 +2530,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={coinDelta}
                   onChange={(e) => setCoinDelta(e.target.value)}
                   placeholder="Contoh: 25 atau -5"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={`${INPUT_CLASS} tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Jenis Kantong Koin
                 </label>
                 <select
                   value={coinBucket}
                   onChange={(e) => setCoinBucket(e.target.value === 'free' ? 'free' : 'paid')}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm bg-white"
+                  className={INPUT_CLASS}
                 >
                   <option value="paid">Koin Beli (Otomatis Bebas Iklan)</option>
                   <option value="free">Koin Gratis (Promo / Kompensasi)</option>
@@ -2339,7 +2549,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Catatan Mutasi
                 </label>
                 <input
@@ -2347,7 +2557,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   maxLength={140}
                   value={coinNote}
                   onChange={(e) => setCoinNote(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm"
+                  className={INPUT_CLASS}
                 />
               </div>
 
@@ -2355,14 +2565,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setCoinModalMember(null)}
-                  className="h-9 px-3.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="h-9 px-4 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={coinSubmitting}
-                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {coinSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Simpan Penyesuaian
@@ -2375,19 +2585,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== MODAL: RESET MEMBER PASSWORD ===================== */}
       {pwModalMember && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 shadow-lg">
-            <div className="flex items-center justify-between mb-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 mb-5">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Reset Kata Sandi Member</h3>
+                <h3 className="text-base font-bold text-slate-900">Reset Kata Sandi Member</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {pwModalMember.name} ({pwModalMember.whatsapp || 'Tanpa WA'})
+                  {pwModalMember.name} · {pwModalMember.whatsapp || 'Tanpa WA'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPwModalMember(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2395,7 +2605,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <form onSubmit={handleResetMemberPassword} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Kata Sandi Baru (minimal 6 karakter)
                 </label>
                 <input
@@ -2405,10 +2615,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={resetPasswordValue}
                   onChange={(e) => setResetPasswordValue(e.target.value)}
                   placeholder="Masukkan kata sandi baru"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className={INPUT_CLASS}
                 />
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Sesi login siswa yang sedang aktif akan otomatis keluar setelah kata sandi direset.
+                <p className="mt-2 text-xs text-slate-500">
+                  Sesi login siswa yang aktif akan otomatis keluar setelah kata sandi diperbarui.
                 </p>
               </div>
 
@@ -2416,14 +2626,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setPwModalMember(null)}
-                  className="h-9 px-3.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="h-9 px-4 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={pwSubmitting}
-                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {pwSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Reset Kata Sandi
@@ -2436,92 +2646,92 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== MODAL: MEMBER DETAIL ===================== */}
       {(memberDetailLoading || selectedMemberDetail) && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">Detail Member</h3>
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <h3 className="text-base font-bold text-slate-900">Detail Member</h3>
               <button
                 type="button"
                 onClick={() => {
                   setSelectedMemberDetail(null);
                   setMemberDetailLoading(false);
                 }}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {memberDetailLoading || !selectedMemberDetail ? (
-              <div className="p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
+              <div className="p-12 flex items-center justify-center gap-2 text-sm text-slate-500">
                 <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
                 <span>Memuat profil member...</span>
               </div>
             ) : (
-              <div className="p-6 overflow-y-auto space-y-5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <div className="text-[11px] text-slate-500">Nama</div>
-                    <div className="text-sm font-semibold text-slate-900 mt-0.5">
+              <div className="p-6 overflow-y-auto space-y-6">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pb-5 border-b border-slate-200">
+                  <div>
+                    <div className="text-xs text-slate-500">Nama</div>
+                    <div className="text-sm font-bold text-slate-900 mt-1">
                       {selectedMemberDetail.member.name}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <div className="text-[11px] text-slate-500">WhatsApp</div>
-                    <div className="text-sm font-medium text-slate-900 mt-0.5 tabular-nums">
+                  <div>
+                    <div className="text-xs text-slate-500">WhatsApp</div>
+                    <div className="text-sm font-mono font-semibold text-slate-900 mt-1 tabular-nums">
                       {selectedMemberDetail.member.whatsapp || '—'}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <div className="text-[11px] text-slate-500">Kelas</div>
-                    <div className="text-sm font-medium text-slate-900 mt-0.5">
+                  <div>
+                    <div className="text-xs text-slate-500">Kelas</div>
+                    <div className="text-sm font-semibold text-slate-900 mt-1">
                       {selectedMemberDetail.member.gradeLabel}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <div className="text-[11px] text-slate-500">Saldo Koin</div>
-                    <div className="text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
-                      {formatNumber(selectedMemberDetail.member.coins)} (
-                      {formatNumber(selectedMemberDetail.member.paidCoins ?? 0)}B /{' '}
-                      {formatNumber(selectedMemberDetail.member.freeCoins ?? 0)}G)
+                  <div>
+                    <div className="text-xs text-slate-500">Saldo Koin</div>
+                    <div className="text-sm font-bold text-slate-900 mt-1 tabular-nums">
+                      {formatNumber(selectedMemberDetail.member.coins)}{' '}
+                      <span className="text-xs font-normal text-slate-500">
+                        ({formatNumber(selectedMemberDetail.member.paidCoins ?? 0)}B /{' '}
+                        {formatNumber(selectedMemberDetail.member.freeCoins ?? 0)}G)
+                      </span>
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                  <h4 className="text-xs font-bold text-slate-700 mb-2.5">
                     Riwayat Invoice ({selectedMemberDetail.invoices.length})
                   </h4>
                   {selectedMemberDetail.invoices.length === 0 ? (
-                    <div className="text-xs text-slate-500 border border-slate-200 rounded-lg p-4">
+                    <p className="text-xs text-slate-500 py-3">
                       Belum pernah melakukan pembelian koin.
-                    </div>
+                    </p>
                   ) : (
-                    <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
                       {selectedMemberDetail.invoices.map((inv) => {
-                        const st = paymentStatusLabel(inv.status);
+                        const st = paymentStatusMeta(inv.status);
                         return (
                           <div
                             key={inv.id}
-                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                            className="px-4 py-3 flex items-center justify-between gap-3 text-xs"
                           >
                             <div>
-                              <div className="font-medium text-slate-900">
+                              <div className="font-semibold text-slate-900">
                                 {inv.packageName} (+{inv.coins} Koin)
                               </div>
-                              <div className="font-mono text-[11px] text-slate-500">
+                              <div className="font-mono text-[11px] text-slate-500 mt-0.5">
                                 {inv.partnerRef} · {formatDateTime(inv.createdAt)}
                               </div>
                             </div>
                             <div className="text-right">
-                              <div className="font-semibold text-slate-900 tabular-nums">
+                              <div className="font-bold text-slate-900 tabular-nums">
                                 {formatRupiah(inv.amountIdr)}
                               </div>
-                              <span
-                                className={`inline-block mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded border ${st.tone}`}
-                              >
-                                {st.text}
-                              </span>
+                              <div className={`font-semibold mt-0.5 ${st.textTone}`}>
+                                {st.label}
+                              </div>
                             </div>
                           </div>
                         );
@@ -2531,29 +2741,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                  <h4 className="text-xs font-bold text-slate-700 mb-2.5">
                     Mutasi Koin Terbaru ({selectedMemberDetail.transactions.length})
                   </h4>
                   {selectedMemberDetail.transactions.length === 0 ? (
-                    <div className="text-xs text-slate-500 border border-slate-200 rounded-lg p-4">
-                      Belum ada riwayat mutasi koin.
-                    </div>
+                    <p className="text-xs text-slate-500 py-3">Belum ada riwayat mutasi koin.</p>
                   ) : (
-                    <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-64 overflow-y-auto">
                       {selectedMemberDetail.transactions.map((tx) => (
                         <div
                           key={tx.id}
-                          className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
                         >
                           <div className="min-w-0">
-                            <div className="text-slate-900 truncate">{tx.description}</div>
-                            <div className="text-[11px] text-slate-500 tabular-nums">
+                            <div className="font-medium text-slate-900 truncate">
+                              {tx.description}
+                            </div>
+                            <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
                               {formatDateTime(tx.createdAt)} · Saldo akhir{' '}
                               {formatNumber(tx.balanceAfter)}
                             </div>
                           </div>
                           <div
-                            className={`font-semibold tabular-nums shrink-0 ${
+                            className={`font-mono font-bold tabular-nums shrink-0 ${
                               tx.amount >= 0 ? 'text-emerald-700' : 'text-rose-600'
                             }`}
                           >
@@ -2572,11 +2782,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== MODAL: INVOICE DETAIL ===================== */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg shadow-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Detail Invoice</h3>
+                <h3 className="text-base font-bold text-slate-900">Detail Invoice</h3>
                 <p className="font-mono text-xs text-slate-500 mt-0.5">
                   {selectedInvoice.partnerRef}
                 </p>
@@ -2584,94 +2794,97 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Status Pembayaran</span>
+            <div className="p-6 overflow-y-auto space-y-5 text-sm">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                <span className="text-xs font-medium text-slate-500">Status Pembayaran</span>
                 <span
-                  className={`text-xs font-medium px-2 py-0.5 rounded border ${
-                    paymentStatusLabel(selectedInvoice.status).tone
-                  }`}
+                  className={`text-sm font-bold ${paymentStatusMeta(selectedInvoice.status).textTone}`}
                 >
-                  {paymentStatusLabel(selectedInvoice.status).text}
+                  {paymentStatusMeta(selectedInvoice.status).label}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 border border-slate-200 p-4 text-xs">
+              <div className="grid grid-cols-2 gap-4 text-xs">
                 <div>
                   <div className="text-slate-500">Member</div>
-                  <div className="font-semibold text-slate-900 mt-0.5">
+                  <div className="font-bold text-slate-900 mt-1">
                     {selectedInvoice.studentName}
                   </div>
-                  <div className="text-slate-500">{selectedInvoice.studentWhatsApp || '—'}</div>
+                  <div className="text-slate-500 font-mono mt-0.5">
+                    {selectedInvoice.studentWhatsApp || '—'}
+                  </div>
                 </div>
                 <div>
                   <div className="text-slate-500">Paket & Nominal</div>
-                  <div className="font-semibold text-slate-900 mt-0.5 tabular-nums">
+                  <div className="font-bold text-slate-900 mt-1 tabular-nums">
                     {formatRupiah(selectedInvoice.amountIdr)}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-slate-500 mt-0.5">
                     {selectedInvoice.packageName} (+{selectedInvoice.coins} Koin)
                   </div>
                 </div>
                 <div>
                   <div className="text-slate-500">Metode & Provider</div>
-                  <div className="font-medium text-slate-900 mt-0.5">
-                    {paymentMethodLabel(selectedInvoice.paymentMethod)} ({selectedInvoice.provider})
+                  <div className="font-semibold text-slate-900 mt-1">
+                    {paymentMethodLabel(selectedInvoice.paymentMethod)} ·{' '}
+                    {selectedInvoice.provider}
                   </div>
                 </div>
                 <div>
                   <div className="text-slate-500">Contract / External Ref</div>
-                  <div className="font-mono text-slate-900 mt-0.5 break-all">
+                  <div className="font-mono text-slate-900 mt-1 break-all">
                     {selectedInvoice.externalRef || '—'}
                   </div>
                 </div>
                 {selectedInvoice.vaNumber && (
-                  <div className="col-span-2">
-                    <div className="text-slate-500">Virtual Account ({selectedInvoice.vaBank})</div>
-                    <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                  <div className="col-span-2 pt-3 border-t border-slate-100">
+                    <div className="text-slate-500">
+                      Virtual Account ({selectedInvoice.vaBank})
+                    </div>
+                    <div className="font-mono font-bold text-slate-900 mt-1">
                       {selectedInvoice.vaNumber}
                     </div>
                   </div>
                 )}
                 <div>
                   <div className="text-slate-500">Dibuat</div>
-                  <div className="text-slate-900 mt-0.5 tabular-nums">
+                  <div className="text-slate-900 mt-1 tabular-nums">
                     {formatDateTime(selectedInvoice.createdAt)}
                   </div>
                 </div>
                 <div>
                   <div className="text-slate-500">
-                    {selectedInvoice.paidAt ? 'Dibayar' : 'Kedaluwarsa'}
+                    {selectedInvoice.paidAt ? 'Waktu Lunas' : 'Kedaluwarsa'}
                   </div>
-                  <div className="text-slate-900 mt-0.5 tabular-nums">
+                  <div className="text-slate-900 mt-1 tabular-nums">
                     {formatDateTime(selectedInvoice.paidAt || selectedInvoice.expiresAt)}
                   </div>
                 </div>
               </div>
 
-              {/* Action buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                {selectedInvoice.status === 'pending' && selectedInvoice.provider === 'binderpay' && (
-                  <button
-                    type="button"
-                    disabled={invoiceActionBusyId === selectedInvoice.id}
-                    onClick={() => void handleSyncInvoice(selectedInvoice)}
-                    className="h-9 px-3.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-medium text-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${
-                        invoiceActionBusyId === selectedInvoice.id ? 'animate-spin' : ''
-                      }`}
-                    />
-                    Cek Status BinderPay
-                  </button>
-                )}
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-4 border-t border-slate-100">
+                {selectedInvoice.status === 'pending' &&
+                  selectedInvoice.provider === 'binderpay' && (
+                    <button
+                      type="button"
+                      disabled={invoiceActionBusyId === selectedInvoice.id}
+                      onClick={() => void handleSyncInvoice(selectedInvoice)}
+                      className="h-9 px-3.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          invoiceActionBusyId === selectedInvoice.id ? 'animate-spin' : ''
+                        }`}
+                      />
+                      Cek Status BinderPay
+                    </button>
+                  )}
 
                 {selectedInvoice.status !== 'paid' && (
                   <>
@@ -2679,7 +2892,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="button"
                       disabled={invoiceActionBusyId === selectedInvoice.id}
                       onClick={() => void handleUpdateInvoiceStatus(selectedInvoice, 'failed')}
-                      className="h-9 px-3.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       Tandai Gagal
@@ -2688,7 +2901,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="button"
                       disabled={invoiceActionBusyId === selectedInvoice.id}
                       onClick={() => void handleUpdateInvoiceStatus(selectedInvoice, 'paid')}
-                      className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Tandai Lunas Manual
