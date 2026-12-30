@@ -7,8 +7,6 @@ import {
   Eye,
   EyeOff,
   ImagePlus,
-  Lock,
-  Phone,
   Send,
   Sun,
   X,
@@ -22,7 +20,7 @@ import { HistoryView } from './components/HistoryView.tsx';
 import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { SolutionCard } from './components/SolutionCard.tsx';
-import { SOLVE_COST_COINS, WELCOME_BONUS_COINS } from './shared/coins.ts';
+import { SOLVE_COST_COINS } from './shared/coins.ts';
 import type {
   CoinTransaction,
   HomeworkInputMode,
@@ -304,8 +302,8 @@ export function App() {
     if (regPassword.length < 6) {
       setRegError(
         authMode === 'register'
-          ? 'Buat password minimal 6 karakter biar akunmu aman ya!'
-          : 'Masukkan password akun kamu minimal 6 karakter ya.'
+          ? 'Buat kata sandi minimal 6 karakter biar akunmu aman ya!'
+          : 'Masukkan kata sandi akun kamu minimal 6 karakter ya.'
       );
       return;
     }
@@ -836,10 +834,10 @@ export function App() {
                 </button>
               </div>
 
-              <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+              <form onSubmit={handleAuthSubmit} className="space-y-5">
                 {authMode === 'register' ? (
-                  <h1 className="font-display text-[1.45rem] leading-[1.42] text-[#182233] sm:text-3xl lg:text-[2.15rem]">
-                    Hai, siapa nama kamu?{' '}
+                  <h1 className="font-display text-[1.35rem] leading-[1.68] text-[#182233] sm:text-[1.9rem] lg:text-[2.05rem]">
+                    Hai, Nama kamu siapa?{' '}
                     <label htmlFor="onboarding-name" className="sr-only">
                       Nama kamu
                     </label>
@@ -851,35 +849,22 @@ export function App() {
                       maxLength={60}
                       autoComplete="given-name"
                       placeholder=""
-                      className="inline-underline-input mx-1 inline-block w-36 max-w-full align-baseline font-display text-[1.45rem] sm:w-48 sm:text-3xl"
-                    />
-                    <br />
-                    kamu kelas berapa?{' '}
+                      className="inline-underline-input mx-1 inline-block w-32 max-w-full align-baseline font-display text-[1.35rem] sm:w-44 sm:text-[1.9rem]"
+                    />{' '}
+                    kelas{' '}
                     <button
                       type="button"
                       onClick={() => setGradePickerOpen(true)}
                       aria-label="Pilih kelas kamu"
-                      className="inline-underline-input mx-1 inline-flex min-w-[9.5rem] max-w-full items-center justify-between gap-1 align-baseline text-left font-display text-[1.45rem] sm:min-w-[12.5rem] sm:text-3xl"
+                      className="inline-underline-input mx-1 inline-flex min-w-[7.5rem] max-w-full items-center justify-between gap-1 align-baseline text-left font-display text-[1.35rem] sm:min-w-[10.5rem] sm:text-[1.9rem]"
                     >
                       <span className={regGrade ? 'text-[#1D4ED8]' : 'text-[#A8A095]'}>
                         {regGrade || 'Pilih kelas'}
                       </span>
                       <ChevronDown className="h-5 w-5 shrink-0 text-[#5B6472]" aria-hidden="true" />
-                    </button>
-                  </h1>
-                ) : (
-                  <h1 className="font-display text-[1.6rem] leading-[1.3] text-[#182233] sm:text-3xl lg:text-[2.25rem]">
-                    Yuk masuk lagi pakai nomor WhatsApp kamu!
-                  </h1>
-                )}
-
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="onboarding-whatsapp"
-                      className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#334155]"
-                    >
-                      <Phone className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                    </button>{' '}
+                    dan no whatsapp{' '}
+                    <label htmlFor="onboarding-whatsapp" className="sr-only">
                       Nomor WhatsApp
                     </label>
                     <input
@@ -890,41 +875,94 @@ export function App() {
                       value={regWhatsApp}
                       onChange={(e) => setRegWhatsApp(e.target.value)}
                       maxLength={20}
-                      placeholder="081234567890"
-                      className="min-h-[46px] w-full rounded-2xl border border-[#D9E8F7] bg-white px-3.5 py-2 text-base font-semibold text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB]"
+                      placeholder=""
+                      className="inline-underline-input mx-1 inline-block w-40 max-w-full align-baseline font-display text-[1.35rem] sm:w-52 sm:text-[1.9rem]"
                     />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="onboarding-password"
-                      className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#334155]"
-                    >
-                      <Lock className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
-                      Password
+                    .
+                    <br />
+                    <span className="mt-2.5 inline-block">
+                      Buat kata sandi untuk akun Guru Les:{' '}
+                      <label htmlFor="onboarding-password" className="sr-only">
+                        Kata sandi untuk akun Guru Les
+                      </label>
+                      <span className="relative mx-1 inline-flex w-44 max-w-full items-center align-baseline sm:w-52">
+                        <input
+                          id="onboarding-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          maxLength={100}
+                          placeholder=""
+                          className="inline-underline-input w-full pr-9 font-display text-[1.35rem] sm:text-[1.9rem]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-0 flex h-8 w-8 items-center justify-center text-[#5B6472] hover:text-[#182233]"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </span>
+                      .
+                    </span>
+                  </h1>
+                ) : (
+                  <h1 className="font-display text-[1.35rem] leading-[1.68] text-[#182233] sm:text-[1.9rem] lg:text-[2.05rem]">
+                    Hai lagi! Masuk pakai no whatsapp{' '}
+                    <label htmlFor="onboarding-whatsapp" className="sr-only">
+                      Nomor WhatsApp
                     </label>
-                    <div className="relative">
-                      <input
-                        id="onboarding-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        maxLength={100}
-                        placeholder="Minimal 6 karakter"
-                        className="min-h-[46px] w-full rounded-2xl border border-[#D9E8F7] bg-white py-2 pl-3.5 pr-11 text-base font-semibold text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[#5B6472] hover:text-[#182233]"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                    <input
+                      id="onboarding-whatsapp"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={regWhatsApp}
+                      onChange={(e) => setRegWhatsApp(e.target.value)}
+                      maxLength={20}
+                      placeholder=""
+                      className="inline-underline-input mx-1 inline-block w-40 max-w-full align-baseline font-display text-[1.35rem] sm:w-52 sm:text-[1.9rem]"
+                    />
+                    <br />
+                    <span className="mt-2.5 inline-block">
+                      dan kata sandi{' '}
+                      <label htmlFor="onboarding-password" className="sr-only">
+                        Kata sandi
+                      </label>
+                      <span className="relative mx-1 inline-flex w-44 max-w-full items-center align-baseline sm:w-52">
+                        <input
+                          id="onboarding-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          maxLength={100}
+                          placeholder=""
+                          className="inline-underline-input w-full pr-9 font-display text-[1.35rem] sm:text-[1.9rem]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-0 flex h-8 w-8 items-center justify-center text-[#5B6472] hover:text-[#182233]"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </span>
+                      .
+                    </span>
+                  </h1>
+                )}
 
                 {regError && (
                   <div
@@ -952,15 +990,13 @@ export function App() {
                   <button
                     type="submit"
                     disabled={regSubmitting}
-                    className="playful-press inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-[#2563EB] px-7 py-2.5 font-display text-base text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="playful-press inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-[#2563EB] px-8 py-2.5 font-display text-base text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {regSubmitting
                       ? authMode === 'register'
                         ? 'Menyiapkan...'
                         : 'Masuk...'
-                      : authMode === 'register'
-                        ? `Daftar & Mulai (+${WELCOME_BONUS_COINS} Koin)`
-                        : 'Masuk Sekarang'}
+                      : 'Lanjut'}
                   </button>
                 </div>
               </form>
