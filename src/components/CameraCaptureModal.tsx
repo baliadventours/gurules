@@ -232,8 +232,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       aria-modal="true"
       aria-label="Foto soal dengan kamera"
     >
-      <div className="w-full max-w-lg overflow-hidden rounded-[28px] bg-white shadow-2xl ring-1 ring-[#D9E8F7]">
-        <div className="flex items-center justify-between border-b border-[#E6EFFA] px-5 py-4">
+      <div className="w-full max-w-lg overflow-hidden rounded-[28px] bg-white shadow-2xl ring-1 ring-[#F3DFC8]">
+        <div className="flex items-center justify-between border-b border-[#F6E6D4] px-5 py-4">
           <h2 className="font-display text-xl font-bold text-[#17253B]">
             Jepret Soal Kamu
           </h2>
@@ -243,7 +243,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               stopStream();
               onClose();
             }}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-[#526581] hover:bg-[#EAF3FF]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-[#6B5A4D] hover:bg-[#FFF0E0]"
             aria-label="Tutup kamera"
           >
             <X className="h-5 w-5" />
@@ -268,7 +268,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               <button
                 type="button"
                 onClick={() => fallbackInputRef.current?.click()}
-                className="playful-press inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm font-bold text-white hover:bg-[#1D4ED8]"
+                className="playful-press inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#F97316] px-5 py-2.5 font-display text-sm font-bold text-white hover:bg-[#EA580C]"
               >
                 <Upload className="h-4 w-4" />
                 Buka Kamera / Galeri HP
@@ -291,7 +291,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             onClick={() =>
               setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))
             }
-            className="playful-press inline-flex min-h-[44px] items-center gap-2 rounded-2xl border-2 border-[#D9E8F7] px-4 py-2 text-sm font-bold text-[#334155] hover:bg-[#F4F9FF] whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[44px] items-center gap-2 rounded-2xl border-2 border-[#F3DFC8] px-4 py-2 text-sm font-bold text-[#334155] hover:bg-[#FFF7ED] whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-4 w-4" />
             Balik kamera
@@ -301,7 +301,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             type="button"
             onClick={handleSnap}
             disabled={!ready}
-            className="playful-press inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm font-bold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[#F97316] px-6 py-2.5 font-display text-sm font-bold text-white hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Camera className="h-4 w-4" />
             Ambil Foto

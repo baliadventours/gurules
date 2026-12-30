@@ -7,19 +7,21 @@ import {
   Coins,
   Copy,
   CreditCard,
+  ExternalLink,
   Eye,
   KeyRound,
   LayoutDashboard,
   Loader2,
   LogOut,
   Menu,
+  MessageCircle,
   Plus,
   Receipt,
   RefreshCw,
   Save,
   Search,
+  Send,
   Settings,
-  Shield,
   SlidersHorizontal,
   Trash2,
   UserCog,
@@ -44,7 +46,7 @@ import type {
 } from '../shared/types.ts';
 
 type AdminTab = 'overview' | 'members' | 'invoices' | 'settings' | 'account';
-type SettingsSection = 'binderpay' | 'economy' | 'packages';
+type SettingsSection = 'binderpay' | 'whatsapp' | 'economy' | 'packages';
 
 interface AdminDashboardProps {
   onBackToApp: () => void;
@@ -131,15 +133,15 @@ function paymentMethodLabel(method: PaymentOrder['paymentMethod']): string {
 
 function secretSourceMeta(source: 'env' | 'db' | 'none'): { label: string; tone: string } {
   if (source === 'env') return { label: 'Aktif dari Server Env', tone: 'text-emerald-700' };
-  if (source === 'db') return { label: 'Tersimpan di Database', tone: 'text-blue-700' };
+  if (source === 'db') return { label: 'Tersimpan di Database', tone: 'text-orange-700' };
   return { label: 'Belum Diatur', tone: 'text-slate-400' };
 }
 
 const INPUT_CLASS =
-  'w-full h-10 px-3.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+  'w-full h-10 px-3.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15';
 
 const TEXTAREA_CLASS =
-  'w-full p-3 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+  'w-full p-3 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBackToApp,
@@ -203,6 +205,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [settingsForm, setSettingsForm] = useState<AppRuntimeSettings | null>(null);
   const [secretStatus, setSecretStatus] = useState<AdminSecretStatus | null>(null);
   const [paymentMode, setPaymentMode] = useState<'binderpay' | 'sandbox-preview'>('sandbox-preview');
+  const [wautomationConfigured, setWautomationConfigured] = useState(false);
   const [defaultCallbackPath, setDefaultCallbackPath] = useState('/api/payments/binderpay/webhook');
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -211,9 +214,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [binderpayPrivateKeyInput, setBinderpayPrivateKeyInput] = useState('');
   const [binderpayPublicKeyInput, setBinderpayPublicKeyInput] = useState('');
   const [adPostbackSecretInput, setAdPostbackSecretInput] = useState('');
+  const [wautomationApiKeyInput, setWautomationApiKeyInput] = useState('');
   const [clearPrivateKey, setClearPrivateKey] = useState(false);
   const [clearPublicKey, setClearPublicKey] = useState(false);
   const [clearAdSecret, setClearAdSecret] = useState(false);
+  const [clearWautomationKey, setClearWautomationKey] = useState(false);
+  const [testWaNumber, setTestWaNumber] = useState('');
+  const [testWaSending, setTestWaSending] = useState(false);
 
   // Account settings form
   const [acctName, setAcctName] = useState('');
@@ -345,13 +352,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setSettingsForm(data.settings);
       setSecretStatus(data.secrets);
       setPaymentMode(data.paymentMode);
+      setWautomationConfigured(Boolean(data.wautomationConfigured));
       setDefaultCallbackPath(data.defaultCallbackPath || '/api/payments/binderpay/webhook');
       setBinderpayPrivateKeyInput('');
       setBinderpayPublicKeyInput('');
       setAdPostbackSecretInput('');
+      setWautomationApiKeyInput('');
       setClearPrivateKey(false);
       setClearPublicKey(false);
       setClearAdSecret(false);
+      setClearWautomationKey(false);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Gagal memuat pengaturan.');
     } finally {
@@ -594,9 +604,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ...(binderpayPrivateKeyInput.trim() ? { binderpayPrivateKey: binderpayPrivateKeyInput.trim() } : {}),
         ...(binderpayPublicKeyInput.trim() ? { binderpayPublicKey: binderpayPublicKeyInput.trim() } : {}),
         ...(adPostbackSecretInput.trim() ? { adPostbackSecret: adPostbackSecretInput.trim() } : {}),
+        ...(wautomationApiKeyInput.trim() ? { wautomationApiKey: wautomationApiKeyInput.trim() } : {}),
         ...(clearPrivateKey ? { clearBinderpayPrivateKey: true } : {}),
         ...(clearPublicKey ? { clearBinderpayPublicKey: true } : {}),
         ...(clearAdSecret ? { clearAdPostbackSecret: true } : {}),
+        ...(clearWautomationKey ? { clearWautomationApiKey: true } : {}),
       };
       const res = await adminFetch<AdminSettingsResponse>('/api/admin/settings', {
         method: 'PUT',
@@ -605,18 +617,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setSettingsForm(res.settings);
       setSecretStatus(res.secrets);
       setPaymentMode(res.paymentMode);
+      setWautomationConfigured(Boolean(res.wautomationConfigured));
       setBinderpayPrivateKeyInput('');
       setBinderpayPublicKeyInput('');
       setAdPostbackSecretInput('');
+      setWautomationApiKeyInput('');
       setClearPrivateKey(false);
       setClearPublicKey(false);
       setClearAdSecret(false);
+      setClearWautomationKey(false);
       onSettingsUpdated?.(res.settings);
       showToast('success', 'Pengaturan berhasil disimpan dan langsung aktif.');
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
     } finally {
       setSettingsSaving(false);
+    }
+  };
+
+  const handleTestWautomation = async () => {
+    const trimmed = testWaNumber.trim();
+    if (!trimmed) {
+      showToast('error', 'Masukkan nomor WhatsApp tujuan terlebih dahulu.');
+      return;
+    }
+    setTestWaSending(true);
+    try {
+      const res = await adminFetch<{ ok: boolean; to: string; message?: string }>(
+        '/api/admin/wautomation/test',
+        {
+          method: 'POST',
+          body: JSON.stringify({ to: trimmed }),
+        }
+      );
+      showToast('success', res.message || `Pesan tes berhasil dikirim ke ${res.to}.`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Gagal mengirim pesan tes WhatsApp.'
+      );
+    } finally {
+      setTestWaSending(false);
     }
   };
 
@@ -727,7 +768,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return (
       <div className="admin-shell h-[100dvh] w-full overflow-y-auto bg-[#F6F8FB] flex items-center justify-center p-6 text-slate-900">
         <div className="flex items-center gap-3 text-sm font-medium text-slate-600">
-          <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+          <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
           <span>Memeriksa sesi panel admin...</span>
         </div>
       </div>
@@ -742,15 +783,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="w-full max-w-[440px] bg-white border border-slate-200 rounded-2xl p-7 sm:p-8">
             <div className="flex items-center justify-between gap-3 mb-7">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#0B1120] text-white flex items-center justify-center shrink-0">
-                  <Shield className="w-5 h-5 text-blue-400" />
-                </div>
+                <img
+                  src="/pwa-192x192.png"
+                  alt="Guru Les"
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 ring-1 ring-orange-200"
+                />
                 <div>
                   <h1 className="text-lg font-bold text-slate-900 leading-tight">
-                    Guru Les Console
+                    Guru Les
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {needsSetup ? 'Inisialisasi Akun Super Admin' : 'Masuk ke Panel Pengelola'}
+                    {needsSetup ? 'Inisialisasi Akun Super Admin' : 'Admin Console'}
                   </p>
                 </div>
               </div>
@@ -840,7 +883,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="submit"
                   disabled={authSubmitting}
-                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   Buat Akun Admin & Masuk
@@ -891,7 +934,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="submit"
                   disabled={authSubmitting}
-                  className="w-full h-11 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   Masuk ke Dashboard
@@ -911,14 +954,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 h-full bg-[#0B1120] text-slate-200 border-r border-slate-800/80">
         {/* Brand Header */}
         <div className="h-16 px-5 border-b border-slate-800/80 flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-            <Shield className="w-4 h-4" />
-          </div>
+          <img
+            src="/pwa-192x192.png"
+            alt="Guru Les"
+            className="w-9 h-9 rounded-xl object-cover shrink-0 ring-1 ring-white/15"
+          />
           <div className="min-w-0">
             <div className="text-sm font-bold text-white tracking-tight truncate">
-              Guru Les Console
+              Guru Les
             </div>
-            <div className="text-xs text-slate-400 truncate">Admin Workspace</div>
+            <div className="text-xs text-slate-400 truncate">Admin Console</div>
           </div>
         </div>
 
@@ -934,7 +979,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClick={() => setActiveTab(item.id)}
                 className={`w-full h-10 flex items-center gap-3 px-3 rounded-lg text-[13.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-orange-500 text-white'
                     : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
                 }`}
               >
@@ -988,10 +1033,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="relative w-72 max-w-[82vw] bg-[#0B1120] text-slate-200 h-full flex flex-col z-10 border-r border-slate-800">
             <div className="h-16 px-4 border-b border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-                  <Shield className="w-4 h-4" />
-                </div>
-                <span className="text-sm font-bold text-white">Guru Les Console</span>
+                <img
+                  src="/pwa-192x192.png"
+                  alt="Guru Les"
+                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-white/15"
+                />
+                <span className="text-sm font-bold text-white">Guru Les</span>
               </div>
               <button
                 type="button"
@@ -1016,7 +1063,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     }}
                     className={`w-full h-11 flex items-center gap-3 px-3 rounded-lg text-sm font-medium cursor-pointer ${
                       active
-                        ? 'bg-blue-600 text-white'
+                        ? 'bg-orange-500 text-white'
                         : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
@@ -1074,7 +1121,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="button"
                 disabled={settingsSaving}
                 onClick={() => void handleSaveSettings()}
-                className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {settingsSaving ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1231,7 +1278,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => setActiveTab('invoices')}
-                        className="font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                        className="font-semibold text-orange-600 hover:text-orange-700 inline-flex items-center gap-1 cursor-pointer"
                       >
                         Buka semua transaksi
                         <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1246,7 +1293,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => setActiveTab('invoices')}
-                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                            className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
                           >
                             Lihat semua
                           </button>
@@ -1300,7 +1347,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => setActiveTab('members')}
-                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                            className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
                           >
                             Lihat semua
                           </button>
@@ -1381,7 +1428,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         value={memberSearch}
                         onChange={(e) => setMemberSearch(e.target.value)}
                         placeholder="Cari nama, nomor WhatsApp, atau kelas..."
-                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
                       />
                     </div>
                     <button
@@ -1500,7 +1547,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       setCoinBucket('paid');
                                       setCoinNote('Bonus / penyesuaian manual Admin');
                                     }}
-                                    className="h-8 px-2.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                                    className="h-8 px-2.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-orange-700 inline-flex items-center gap-1 cursor-pointer"
                                   >
                                     <Coins className="w-3.5 h-3.5" />
                                     Koin
@@ -1561,7 +1608,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         value={invoiceSearch}
                         onChange={(e) => setInvoiceSearch(e.target.value)}
                         placeholder="Cari referensi, nama member, WA, atau paket..."
-                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
                       />
                     </div>
                     <button
@@ -1707,7 +1754,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         type="button"
                                         disabled={busy}
                                         onClick={() => void handleSyncInvoice(inv)}
-                                        className="h-8 px-2.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                        className="h-8 px-2.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-orange-700 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                                       >
                                         <RefreshCw
                                           className={`w-3 h-3 ${busy ? 'animate-spin' : ''}`}
@@ -1751,10 +1798,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
 
                   {/* Interactive Section Tabs */}
-                  <div className="inline-flex rounded-lg bg-slate-200/70 p-1 self-start sm:self-auto">
+                  <div className="inline-flex flex-wrap rounded-lg bg-slate-200/70 p-1 self-start sm:self-auto">
                     {(
                       [
                         ['binderpay', 'BinderPay'],
+                        ['whatsapp', 'WhatsApp (Wautomation)'],
                         ['economy', 'Koin & Iklan'],
                         ['packages', 'Paket Koin'],
                       ] as const
@@ -1792,7 +1840,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                         <div className="px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-2.5">
-                            <CreditCard className="w-4 h-4 text-blue-600" />
+                            <CreditCard className="w-4 h-4 text-orange-600" />
                             <div>
                               <h3 className="text-base font-bold text-slate-900">
                                 Pembayaran BinderPay (QRIS & Virtual Account)
@@ -2034,11 +2082,168 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </section>
                     )}
 
+                    {/* SUB-SECTION 1B: WHATSAPP WAUTOMATION */}
+                    {settingsSection === 'whatsapp' && (
+                      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5">
+                            <MessageCircle className="w-4 h-4 text-orange-600" />
+                            <div>
+                              <h3 className="text-base font-bold text-slate-900">
+                                Integrasi WhatsApp Wautomation (Reset Kata Sandi OTP)
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Status saat ini:{' '}
+                                <span
+                                  className={`font-semibold ${
+                                    wautomationConfigured ? 'text-emerald-700' : 'text-amber-700'
+                                  }`}
+                                >
+                                  {wautomationConfigured
+                                    ? 'Wautomation Aktif — Siswa dapat reset kata sandi via WA'
+                                    : 'Belum Aktif — Masukkan API Key Wautomation terlebih dahulu'}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                          <a
+                            href="https://wautomation.ai.studio/docs"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Dokumentasi Wautomation
+                          </a>
+                        </div>
+
+                        <div className="p-6 space-y-6">
+                          <div className="rounded-xl bg-orange-50/70 border border-orange-200/80 px-4 py-3 text-xs text-orange-950 leading-relaxed">
+                            Kode OTP 6 digit dikirim otomatis dari server ke WhatsApp siswa melalui
+                            endpoint <code className="font-mono font-semibold">POST /api/v1/messages/send</code>{' '}
+                            saat siswa memilih <strong>Lupa kata sandi</strong> di halaman login.
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Base URL API Wautomation (HTTPS)
+                              </label>
+                              <input
+                                type="url"
+                                value={settingsForm.wautomationBaseUrl}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    wautomationBaseUrl: e.target.value,
+                                  })
+                                }
+                                placeholder="https://wautomation.ai.studio"
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Instance ID (Opsional)
+                              </label>
+                              <input
+                                type="text"
+                                value={settingsForm.wautomationInstanceId}
+                                onChange={(e) =>
+                                  setSettingsForm({
+                                    ...settingsForm,
+                                    wautomationInstanceId: e.target.value,
+                                  })
+                                }
+                                placeholder="Kosongkan untuk pakai instance default akun"
+                                className={`${INPUT_CLASS} font-mono`}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="pt-5 border-t border-slate-100">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <label className="text-xs font-semibold text-slate-700">
+                                API Key Wautomation (Bearer Token)
+                              </label>
+                              {secretStatus && (
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    secretSourceMeta(secretStatus.wautomationApiKeySource).tone
+                                  }`}
+                                >
+                                  {secretSourceMeta(secretStatus.wautomationApiKeySource).label}
+                                </span>
+                              )}
+                            </div>
+                            <input
+                              type="password"
+                              value={wautomationApiKeyInput}
+                              onChange={(e) => {
+                                setWautomationApiKeyInput(e.target.value);
+                                setClearWautomationKey(false);
+                              }}
+                              placeholder={
+                                secretStatus?.hasWautomationApiKey
+                                  ? 'API Key tersimpan aman di server. Isi token baru jika ingin mengganti.'
+                                  : 'wauto_live_...'
+                              }
+                              className={`${INPUT_CLASS} font-mono`}
+                            />
+                            {secretStatus?.wautomationApiKeySource === 'db' && (
+                              <label className="mt-2 inline-flex items-center gap-2 text-xs font-medium text-rose-600 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={clearWautomationKey}
+                                  onChange={(e) => setClearWautomationKey(e.target.checked)}
+                                />
+                                Hapus API Key Wautomation dari database saat simpan
+                              </label>
+                            )}
+                          </div>
+
+                          {/* Inline test send */}
+                          <div className="pt-5 border-t border-slate-100">
+                            <h4 className="text-xs font-bold text-slate-800 mb-1">
+                              Uji Coba Pengiriman WhatsApp
+                            </h4>
+                            <p className="text-xs text-slate-500 mb-3">
+                              Simpan pengaturan terlebih dahulu jika kamu baru mengisi API Key, lalu
+                              kirim pesan tes ke nomor WhatsApp kamu.
+                            </p>
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 max-w-lg">
+                              <input
+                                type="tel"
+                                value={testWaNumber}
+                                onChange={(e) => setTestWaNumber(e.target.value)}
+                                placeholder="Contoh: 081234567890"
+                                className={`${INPUT_CLASS} flex-1 font-mono`}
+                              />
+                              <button
+                                type="button"
+                                disabled={testWaSending || !wautomationConfigured}
+                                onClick={() => void handleTestWautomation()}
+                                className="h-10 px-4 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 disabled:opacity-50 text-xs font-semibold text-orange-700 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                {testWaSending ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Send className="w-3.5 h-3.5" />
+                                )}
+                                {testWaSending ? 'Mengirim...' : 'Kirim Pesan Tes'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </section>
+                    )}
+
                     {/* SUB-SECTION 2: COIN ECONOMY & REWARDED ADS */}
                     {settingsSection === 'economy' && (
                       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                         <div className="px-6 py-5 border-b border-slate-200 flex items-center gap-2.5">
-                          <Coins className="w-4 h-4 text-blue-600" />
+                          <Coins className="w-4 h-4 text-orange-600" />
                           <div>
                             <h3 className="text-base font-bold text-slate-900">
                               Aturan Aplikasi, Koin & Koin Gratis (Iklan)
@@ -2379,7 +2584,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="submit"
                         disabled={settingsSaving}
-                        className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                        className="h-10 px-5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                       >
                         {settingsSaving ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -2485,7 +2690,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="submit"
                         disabled={acctSaving}
-                        className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="h-10 px-5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         {acctSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         Simpan Perubahan Akun
@@ -2572,7 +2777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="submit"
                   disabled={coinSubmitting}
-                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {coinSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Simpan Penyesuaian
@@ -2633,7 +2838,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="submit"
                   disabled={pwSubmitting}
-                  className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {pwSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Reset Kata Sandi
@@ -2664,7 +2869,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {memberDetailLoading || !selectedMemberDetail ? (
               <div className="p-12 flex items-center justify-center gap-2 text-sm text-slate-500">
-                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
                 <span>Memuat profil member...</span>
               </div>
             ) : (
@@ -2875,7 +3080,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="button"
                       disabled={invoiceActionBusyId === selectedInvoice.id}
                       onClick={() => void handleSyncInvoice(selectedInvoice)}
-                      className="h-9 px-3.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-orange-700 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${

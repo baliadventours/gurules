@@ -26,7 +26,7 @@ const HistoryThumbnail: React.FC<{ imageUrl?: string | null; subject: string }> 
 
   if (!safeSrc || broken) {
     return (
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#EAF3FF] text-[#2563EB]">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#FFF4E8] text-[#F97316]">
         <FileText className="h-6 w-6" aria-hidden="true" />
       </div>
     );
@@ -37,7 +37,7 @@ const HistoryThumbnail: React.FC<{ imageUrl?: string | null; subject: string }> 
       src={safeSrc}
       alt={`Foto soal ${subject}`}
       referrerPolicy="no-referrer"
-      className="h-16 w-16 shrink-0 rounded-2xl bg-[#F4F9FF] object-cover ring-1 ring-[#D9E8F7]"
+      className="h-16 w-16 shrink-0 rounded-2xl bg-[#FFF7ED] object-cover ring-1 ring-[#FED7AA]"
       onError={() => setBroken(true)}
     />
   );
@@ -82,17 +82,17 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     <section className="animate-calm-enter">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl text-[#17253B] sm:text-[1.7rem]">
+          <h1 className="font-display text-2xl text-[#182233] sm:text-[1.7rem]">
             Catatan PR {studentName}
           </h1>
-          <p className="mt-0.5 text-sm text-[#526581]">
+          <p className="mt-0.5 text-sm text-[#5B6472]">
             Semua pembahasan tersimpan rapi buat belajar ulangan.
           </p>
         </div>
         <button
           type="button"
           onClick={onStartNew}
-          className="playful-press inline-flex min-h-[42px] items-center justify-center rounded-2xl bg-[#2563EB] px-4 py-2 font-display text-sm text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+          className="playful-press inline-flex min-h-[42px] items-center justify-center rounded-2xl bg-[#F97316] px-4 py-2 font-display text-sm text-white hover:bg-[#EA580C] whitespace-nowrap shrink-0 cursor-pointer"
         >
           Kerjain PR Baru
         </button>
@@ -108,30 +108,30 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       )}
 
       {loading ? (
-        <div className="rounded-3xl bg-white p-6 text-center text-sm text-[#526581] shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
+        <div className="rounded-3xl bg-white p-6 text-center text-sm text-[#5B6472] shadow-[0_8px_24px_-12px_rgba(234,88,12,0.12)] ring-1 ring-[#F3DFC8]">
           Lagi nyiapin catatan PR kamu...
         </div>
       ) : sessions.length === 0 ? (
-        <div className="rounded-3xl bg-white px-5 py-10 text-center shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF3FF] text-[#2563EB]">
+        <div className="rounded-3xl bg-white px-5 py-10 text-center shadow-[0_8px_24px_-12px_rgba(234,88,12,0.12)] ring-1 ring-[#F3DFC8]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF4E8] text-[#F97316]">
             <BookOpen className="h-7 w-7" />
           </div>
-          <h2 className="mt-3.5 font-display text-xl text-[#17253B]">
+          <h2 className="mt-3.5 font-display text-xl text-[#182233]">
             Belum ada PR tersimpan nih
           </h2>
-          <p className="mx-auto mt-1.5 max-w-xs text-sm leading-relaxed text-[#526581]">
+          <p className="mx-auto mt-1.5 max-w-xs text-sm leading-relaxed text-[#5B6472]">
             Foto atau ketik soal pertamamu! Nanti pembahasannya otomatis ke-save di sini.
           </p>
           <button
             type="button"
             onClick={onStartNew}
-            className="playful-press mt-5 inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8]"
+            className="playful-press mt-5 inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#F97316] px-6 py-2.5 font-display text-sm text-white hover:bg-[#EA580C] cursor-pointer"
           >
             Mulai Kerjain PR
           </button>
         </div>
       ) : (
-        <div className="divide-y divide-[#E6EFFA] overflow-hidden rounded-3xl bg-white shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
+        <div className="divide-y divide-[#F5EAE0] overflow-hidden rounded-3xl bg-white shadow-[0_8px_24px_-12px_rgba(234,88,12,0.12)] ring-1 ring-[#F3DFC8]">
           {sessions.map((item) => {
             const cleanedAnswer = item.answer
               ? cleanHomeworkAnswer(item.answer, item.subject, item.questionText)
@@ -153,7 +153,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     onOpenSession(item);
                   }
                 }}
-                className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-[#F5FAFF] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2563EB] sm:px-5"
+                className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-[#FFF9F2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#F97316] sm:px-5"
               >
                 <HistoryThumbnail imageUrl={item.imageUrl} subject={item.subject} />
 
@@ -163,11 +163,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     {item.coinsSpent > 0 ? ` · ${item.coinsSpent} Koin` : ''}
                     {item.isDemo ? ' · Contoh lokal' : ''}
                   </p>
-                  <p className="mt-0.5 truncate font-display text-base text-[#17253B]">
+                  <p className="mt-0.5 truncate font-display text-base text-[#182233]">
                     {previewText}
                   </p>
                   {cleanedAnswer?.shortAnswer && (
-                    <p className="mt-0.5 truncate text-sm font-medium text-[#1D4ED8]">
+                    <p className="mt-0.5 truncate text-sm font-medium text-[#D94E00]">
                       {formatReadableMath(cleanedAnswer.shortAnswer)}
                     </p>
                   )}
@@ -178,7 +178,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   onClick={(e) => handleDelete(e, item.id)}
                   disabled={deletingId === item.id}
                   aria-label={`Hapus soal ${item.subject}`}
-                  className="playful-press flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-40"
+                  className="playful-press flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-40 cursor-pointer"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

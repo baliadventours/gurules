@@ -97,14 +97,14 @@ export const GradePickerModal: React.FC<GradePickerModalProps> = ({
                   onSelect(option);
                   onClose();
                 }}
-                className={`playful-press flex min-h-[50px] items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-sm font-bold transition-colors whitespace-nowrap ${
+                className={`playful-press flex min-h-[50px] items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   isSelected
-                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]'
-                    : 'border-[#E7E2D8] bg-[#FBF9F4] text-[#182233] hover:border-[#2563EB] hover:bg-white'
+                    ? 'border-[#F97316] bg-[#FFF7ED] text-[#C2410C]'
+                    : 'border-[#F3DFC8] bg-[#FFFDF9] text-[#182233] hover:border-[#F97316] hover:bg-white'
                 }`}
               >
                 <span>{option}</span>
-                {isSelected && <Check className="h-4 w-4 shrink-0 text-[#2563EB]" />}
+                {isSelected && <Check className="h-4 w-4 shrink-0 text-[#F97316]" />}
               </button>
             );
           })}

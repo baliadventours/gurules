@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Smartphone, WifiOff, Share, PlusSquare, X } from 'lucide-react';
+import { Download, WifiOff, Share, PlusSquare, X } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -117,10 +117,10 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         onClick={handleClick}
         className={
           compact
-            ? 'min-h-[40px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
-            : 'min-h-[44px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            ? 'min-h-[40px] px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            : 'min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer'
         }
-        title="Install Aplikasi BantuPR.id ke Layar Utama HP"
+        title="Install Aplikasi Guru Les ke Layar Utama HP"
       >
         <Download className="w-4 h-4 shrink-0" />
         <span>{compact ? 'Install App' : 'Install Aplikasi PWA'}</span>
@@ -128,15 +128,17 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
       {showGuideModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-slate-100">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-orange-100">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                  <Smartphone className="w-6 h-6" />
-                </div>
+                <img
+                  src="/pwa-192x192.png"
+                  alt="Guru Les"
+                  className="w-11 h-11 rounded-2xl object-cover shrink-0 ring-1 ring-orange-200"
+                />
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Install BantuPR.id di HP
+                    Install Guru Les di HP
                   </h3>
                   <p className="text-xs text-slate-500">
                     Akses cepat dari Home Screen seperti aplikasi native
@@ -152,26 +154,26 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
               </button>
             </div>
 
-            <div className="mt-5 space-y-3 text-xs text-slate-700 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
+            <div className="mt-5 space-y-3 text-xs text-slate-700 bg-orange-50/50 p-4 rounded-2xl border border-orange-200/70">
               {isIOS ? (
                 <>
                   <p className="font-semibold text-slate-900">Panduan iOS Safari (iPhone / iPad):</p>
                   <div className="flex items-center gap-2.5">
-                    <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-bold flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-orange-100 text-orange-700 font-bold flex items-center justify-center shrink-0">
                       1
                     </span>
                     <span>
                       Ketuk tombol <strong>Bagikan (Share)</strong>{' '}
-                      <Share className="w-3.5 h-3.5 inline text-blue-600" /> di bar bawah Safari.
+                      <Share className="w-3.5 h-3.5 inline text-orange-600" /> di bar bawah Safari.
                     </span>
                   </div>
                   <div className="flex items-center gap-2.5">
-                    <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-bold flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-orange-100 text-orange-700 font-bold flex items-center justify-center shrink-0">
                       2
                     </span>
                     <span>
                       Pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>{' '}
-                      <PlusSquare className="w-3.5 h-3.5 inline text-blue-600" />.
+                      <PlusSquare className="w-3.5 h-3.5 inline text-orange-600" />.
                     </span>
                   </div>
                 </>
@@ -179,7 +181,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                 <>
                   <p className="font-semibold text-slate-900">Panduan Android Chrome / Browser:</p>
                   <div className="flex items-center gap-2.5">
-                    <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-bold flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-orange-100 text-orange-700 font-bold flex items-center justify-center shrink-0">
                       1
                     </span>
                     <span>
@@ -187,7 +189,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                     </span>
                   </div>
                   <div className="flex items-center gap-2.5">
-                    <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-bold flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-orange-100 text-orange-700 font-bold flex items-center justify-center shrink-0">
                       2
                     </span>
                     <span>
@@ -202,7 +204,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             <button
               type="button"
               onClick={() => setShowGuideModal(false)}
-              className="mt-5 w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+              className="mt-5 w-full min-h-[44px] rounded-xl bg-orange-500 text-white text-xs font-semibold hover:bg-orange-600 transition-colors cursor-pointer"
             >
               Mengerti
             </button>

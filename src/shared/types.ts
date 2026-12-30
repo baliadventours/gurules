@@ -237,6 +237,8 @@ export interface AppRuntimeSettings {
   binderpayVaChannel: string;
   binderpayBaseUrl: string;
   binderpayCallbackUrl: string;
+  wautomationBaseUrl: string;
+  wautomationInstanceId: string;
   packages: CoinPackage[];
 }
 
@@ -247,12 +249,15 @@ export interface AdminSecretStatus {
   binderpayPublicKeySource: 'env' | 'db' | 'none';
   hasAdPostbackSecret: boolean;
   adPostbackSecretSource: 'env' | 'db' | 'none';
+  hasWautomationApiKey: boolean;
+  wautomationApiKeySource: 'env' | 'db' | 'none';
 }
 
 export interface AdminSettingsResponse {
   settings: AppRuntimeSettings;
   secrets: AdminSecretStatus;
   paymentMode: 'binderpay' | 'sandbox-preview';
+  wautomationConfigured: boolean;
   defaultCallbackPath: string;
 }
 

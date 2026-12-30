@@ -45,7 +45,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
     : null;
   if (!answer) {
     return (
-      <div className="rounded-[28px] bg-white p-6 shadow-[0_8px_28px_-10px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-8">
+      <div className="rounded-[28px] bg-white p-6 shadow-[0_8px_28px_-10px_rgba(249,115,22,0.14)] ring-1 ring-[#F3DFC8] sm:p-8">
         <p className="text-base text-[#334155]">
           Waduh {student.name}, pembahasan buat soal ini belum kebuka nih.
         </p>
@@ -53,7 +53,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           <button
             type="button"
             onClick={onRetakePhoto}
-            className="playful-press inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm font-bold text-white hover:bg-[#1D4ED8]"
+            className="playful-press inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#F97316] px-5 py-2.5 font-display text-sm font-bold text-white hover:bg-[#EA580C]"
           >
             <Camera className="h-4 w-4" />
             Coba Soal Lain
@@ -126,14 +126,14 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
   return (
     <div className="animate-calm-enter">
       {/* Pinned question strip — stays visible at the top while scrolling through steps */}
-      <div className="sticky top-0 z-20 -mx-3.5 border-b border-[#D9E8F7] bg-[#FBF9F4]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6">
-        <div className="mx-auto flex items-start gap-2.5 rounded-2xl bg-white px-3 py-2.5 shadow-[0_4px_16px_-10px_rgba(37,99,235,0.18)] ring-1 ring-[#D9E8F7]">
+      <div className="sticky top-0 z-20 -mx-3.5 border-b border-[#F3DFC8] bg-[#FFF8F1]/95 px-3.5 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6">
+        <div className="mx-auto flex items-start gap-2.5 rounded-2xl bg-white px-3 py-2.5 shadow-[0_4px_16px_-10px_rgba(249,115,22,0.2)] ring-1 ring-[#F3DFC8]">
           {safeImageUrl && !imageBroken && (
             <button
               type="button"
               onClick={() => setPhotoZoomOpen(true)}
               aria-label="Perbesar foto soal"
-              className="group relative w-14 shrink-0 overflow-hidden rounded-xl bg-[#F4F9FF] ring-1 ring-[#D9E8F7] sm:w-20"
+              className="group relative w-14 shrink-0 overflow-hidden rounded-xl bg-[#FFF7ED] ring-1 ring-[#F3DFC8] sm:w-20"
             >
               <img
                 src={safeImageUrl}
@@ -149,7 +149,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-[#2563EB]">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#D94E00]">
                 Soal · {answer.subject || session.subject}
               </p>
               <div className="flex items-center gap-1 shrink-0">
@@ -157,7 +157,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   <button
                     type="button"
                     onClick={() => setQuestionExpanded((v) => !v)}
-                    className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-[#526581] hover:bg-[#EAF3FF] hover:text-[#1D4ED8]"
+                    className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-[#6B5A4D] hover:bg-[#FFF0E0] hover:text-[#C2410C]"
                   >
                     {questionExpanded ? (
                       <>
@@ -176,7 +176,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   <button
                     type="button"
                     onClick={onBackToHistory}
-                    className="playful-press inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold text-[#334155] hover:bg-[#EAF3FF] whitespace-nowrap"
+                    className="playful-press inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold text-[#334155] hover:bg-[#FFF0E0] whitespace-nowrap"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     Riwayat
@@ -195,10 +195,10 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
         </div>
       </div>
 
-      <article className="mt-3 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+      <article className="mt-3 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(249,115,22,0.14)] ring-1 ring-[#F3DFC8] sm:p-6">
         {/* Top context row */}
-        <div className="border-b border-[#E6EFFA] pb-3.5">
-          <p className="text-xs font-semibold text-[#526581]">
+        <div className="border-b border-[#F6E6D4] pb-3.5">
+          <p className="text-xs font-semibold text-[#6B5A4D]">
             {student.gradeLabel} · {student.fase}
             {formattedDate ? ` · ${formattedDate}` : ''}
           </p>
@@ -215,8 +215,8 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
         )}
 
         {/* Answer highlight */}
-        <section className="mt-4 rounded-2xl bg-[#EEF6FF] px-4 py-3.5">
-          <p className="text-xs font-bold text-[#1D4ED8]">
+        <section className="mt-4 rounded-2xl bg-[#FFF4E8] px-4 py-3.5 ring-1 ring-[#FFD8B5]">
+          <p className="text-xs font-bold text-[#C2410C]">
             Jawaban:
           </p>
           <p className="mt-0.5 whitespace-pre-wrap font-display text-xl leading-snug text-[#17253B] sm:text-2xl">
@@ -236,13 +236,13 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
               Pembahasan
             </h3>
 
-            <div className="mt-2 divide-y divide-[#E6EFFA] overflow-hidden rounded-2xl border border-[#DCE9F7] bg-[#FAFCFF]">
+            <div className="mt-2 divide-y divide-[#F6E6D4] overflow-hidden rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7]">
               {hasGiven && (
                 <div className="px-4 py-3">
-                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
+                  <p className="font-display text-sm text-[#C2410C] sm:text-[15px]">
                     Diketahui:
                   </p>
-                  <ul className="mt-1 space-y-0.5 pl-5 text-[15px] leading-relaxed text-[#17253B] list-disc marker:text-[#60A5FA]">
+                  <ul className="mt-1 space-y-0.5 pl-5 text-[15px] leading-relaxed text-[#17253B] list-disc marker:text-[#FB923C]">
                     {answer.given!.map((item, idx) => (
                       <li key={`${idx}-${item.slice(0, 12)}`}>{formatReadableMath(item)}</li>
                     ))}
@@ -252,7 +252,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
               {hasAsked && (
                 <div className="px-4 py-3">
-                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
+                  <p className="font-display text-sm text-[#C2410C] sm:text-[15px]">
                     Ditanya:
                   </p>
                   <p className="mt-0.5 text-[15px] leading-relaxed text-[#17253B]">
@@ -263,14 +263,14 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
               {hasFormulas && (
                 <div className="px-4 py-3">
-                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
+                  <p className="font-display text-sm text-[#C2410C] sm:text-[15px]">
                     Rumus:
                   </p>
                   <div className="mt-1 space-y-1">
                     {answer.formulas.map((formula, idx) => (
                       <p
                         key={`${idx}-${formula.slice(0, 12)}`}
-                        className="overflow-x-auto font-mono text-sm leading-relaxed text-[#1D4ED8] sm:text-base"
+                        className="overflow-x-auto font-mono text-sm leading-relaxed text-[#C2410C] sm:text-base"
                       >
                         {formatReadableMath(formula)}
                       </p>
@@ -281,15 +281,15 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
               {hasSteps && (
                 <div className="bg-white px-4 py-3">
-                  <p className="font-display text-sm text-[#1D4ED8] sm:text-[15px]">
+                  <p className="font-display text-sm text-[#C2410C] sm:text-[15px]">
                     Dijawab:
                   </p>
-                  <ol className="mt-1.5 divide-y divide-[#E6EFFA]">
+                  <ol className="mt-1.5 divide-y divide-[#F6E6D4]">
                     {answer.steps.map((step, idx) => {
                       const num = String(step.stepNumber || idx + 1).padStart(2, '0');
                       return (
                         <li key={`${num}-${idx}`} className="flex gap-3 py-3 first:pt-1 last:pb-0.5">
-                          <span className="shrink-0 pt-0.5 font-mono text-sm font-bold text-[#2563EB] tabular-nums">
+                          <span className="shrink-0 pt-0.5 font-mono text-sm font-bold text-[#EA580C] tabular-nums">
                             {num}.
                           </span>
                           <div className="min-w-0 flex-1">
@@ -324,9 +324,9 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
 
       {/* Interactive practice mini-quiz */}
       {practice && practice.question && Array.isArray(practice.options) && practice.options.length >= 2 && (
-        <section className="mt-5 border-t border-[#E6EFFA] pt-4">
+        <section className="mt-5 border-t border-[#F6E6D4] pt-4">
           <div className="flex items-center gap-1.5">
-            <HelpCircle className="h-5 w-5 text-[#2563EB]" />
+            <HelpCircle className="h-5 w-5 text-[#F97316]" />
             <h3 className="font-display text-base text-[#17253B] sm:text-lg">
               Tes 1 soal mirip yuk!
             </h3>
@@ -344,7 +344,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                 'playful-press flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left text-sm font-bold transition-colors';
               if (!showFeedback) {
                 buttonClasses +=
-                  ' border-[#DCE9F7] bg-white text-[#17253B] hover:border-[#2563EB] hover:bg-[#F4F9FF]';
+                  ' border-[#F3DFC8] bg-white text-[#17253B] hover:border-[#F97316] hover:bg-[#FFF7ED]';
               } else if (isCorrect) {
                 buttonClasses +=
                   ' border-[#059669] bg-[#ECFDF5] text-[#065F46]';
@@ -353,7 +353,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
                   ' border-[#DC2626] bg-[#FEF2F2] text-[#991B1B]';
               } else {
                 buttonClasses +=
-                  ' border-[#E6EFFA] bg-[#F8FBFF] text-[#64748B]';
+                  ' border-[#F6E6D4] bg-[#FFFBF7] text-[#64748B]';
               }
 
               return (
@@ -375,7 +375,7 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             })}
           </div>
           {selectedOption !== null && (
-            <div className="mt-3 rounded-2xl bg-[#F4F9FF] px-4 py-3 text-sm leading-relaxed text-[#334155]">
+            <div className="mt-3 rounded-2xl bg-[#FFF7ED] px-4 py-3 text-sm leading-relaxed text-[#334155]">
               <p className="font-bold text-[#17253B]">
                 {isOptionCorrect(selectedOption)
                   ? 'Mantap, bener banget!'
@@ -390,13 +390,13 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
       )}
 
       {/* Follow-up Q&A (Free!) */}
-      <section className="mt-5 border-t border-[#E6EFFA] pt-4">
+      <section className="mt-5 border-t border-[#F6E6D4] pt-4">
         <h3 className="font-display text-base text-[#17253B] sm:text-lg">
           Masih bingung? Tanya lanjutan (gratis!)
         </h3>
 
         {session.followUps && session.followUps.length > 0 && (
-          <div className="mt-3 divide-y divide-[#DCE9F7] rounded-2xl bg-[#F4F9FF] px-4">
+          <div className="mt-3 divide-y divide-[#F3DFC8] rounded-2xl bg-[#FFF7ED] px-4">
             {session.followUps.map((entry, idx) => (
               <div key={`${entry.createdAt}-${idx}`} className="py-3">
                 <p className="text-sm font-bold text-[#17253B]">
@@ -421,12 +421,12 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
             onChange={(e) => setFollowUpText(e.target.value)}
             maxLength={500}
             placeholder="Contoh: Kok angka 7 pindah ruas jadi positif sih?"
-            className="min-h-[46px] flex-1 rounded-2xl border border-[#D9E8F7] bg-[#FAFCFF] px-4 py-2.5 text-base text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white sm:text-sm"
+            className="min-h-[46px] flex-1 rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7] px-4 py-2.5 text-base text-[#17253B] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#F97316] focus:bg-white sm:text-sm"
           />
           <button
             type="submit"
             disabled={sendingFollowUp || !followUpText.trim()}
-            className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#F97316] px-5 py-2.5 font-display text-sm text-white hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Send className="h-4 w-4" />
             {sendingFollowUp ? 'Mengirim...' : 'Tanya Gratis'}
@@ -440,20 +440,20 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
       </section>
 
       {/* Bottom next actions */}
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#E6EFFA] pt-4">
+      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#F6E6D4] pt-4">
         <button
           type="button"
           onClick={onNewSubject}
-          className="playful-press inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0 sm:text-base"
+          className="playful-press inline-flex min-h-[46px] items-center justify-center rounded-2xl bg-[#F97316] px-5 py-2.5 font-display text-sm text-white hover:bg-[#EA580C] whitespace-nowrap shrink-0 sm:text-base"
         >
           Kerjain PR Lainnya
         </button>
         <button
           type="button"
           onClick={onRetakePhoto}
-          className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#D9E8F7] bg-white px-5 py-2.5 font-display text-sm text-[#17253B] hover:border-[#93C5FD] hover:bg-[#F4F9FF] whitespace-nowrap shrink-0 sm:text-base"
+          className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-white px-5 py-2.5 font-display text-sm text-[#17253B] hover:border-[#FDBA74] hover:bg-[#FFF7ED] whitespace-nowrap shrink-0 sm:text-base"
         >
-          <Camera className="h-4 w-4 text-[#2563EB]" />
+          <Camera className="h-4 w-4 text-[#F97316]" />
           Foto Soal Baru
         </button>
       </div>

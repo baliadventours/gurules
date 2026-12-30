@@ -54,12 +54,26 @@ import {
   computeAdminSecretStatus,
   extractAdminToken,
   getEffectiveAdPostbackSecret,
+  getEffectiveWautomationConfig,
   isSafeHttpsUrlString,
   resolveRuntimeSettings,
   sanitizePackages,
   VA_CHANNEL_OPTIONS,
   type StoredAppSettings,
 } from '../src/shared/settings.ts';
+import {
+  buildPasswordResetWhatsAppText,
+  generateNumericOtp,
+  generateOtpSalt,
+  hashOtpCode,
+  isWautomationConfigured,
+  PASSWORD_RESET_COOLDOWN_MS,
+  PASSWORD_RESET_MAX_ATTEMPTS,
+  PASSWORD_RESET_MAX_PER_HOUR,
+  PASSWORD_RESET_OTP_TTL_MS,
+  sendWautomationMessage,
+  verifyOtpCodeHash,
+} from '../src/shared/wautomation.ts';
 import type {
   AdRewardSessionStart,
   AdRewardStatus,
@@ -131,8 +145,50 @@ export interface Env extends CloudflareAIEnv, BinderPayEnv {
   AD_REWARD_DIRECT_LINK?: string;
   AD_POSTBACK_SECRET?: string;
   AD_REWARD_WATCH_SECONDS?: string;
+  WAUTOMATION_BASE_URL?: string;
+  WAUTOMATION_INSTANCE_ID?: string;
+  WAUTOMATION_API_KEY?: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
+}
+
+interface PasswordResetRow {
+  id: string;
+  student_id: string;
+  whatsapp: string;
+  code_hash: string;
+  code_salt: string;
+  attempts: number;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+}
+
+let passwordResetTableReady = false;
+async function ensurePasswordResetTable(db: D1Database): Promise<void> {
+  if (passwordResetTableReady) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS password_reset_codes (
+        id TEXT PRIMARY KEY,
+        student_id TEXT NOT NULL,
+        whatsapp TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        code_salt TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL
+      )`
+    )
+    .run();
+  await db
+    .prepare(
+      `CREATE INDEX IF NOT EXISTS idx_password_reset_whatsapp_created
+       ON password_reset_codes(whatsapp, created_at DESC)`
+    )
+    .run();
+  passwordResetTableReady = true;
 }
 
 interface AdminAccountRow {
@@ -1733,6 +1789,281 @@ export default {
         });
       }
 
+      // DELETE /api/student/me (permanent account deletion with password confirmation)
+      if (pathname === '/api/student/me' && method === 'DELETE') {
+        const student = await getAuthenticatedStudent(request, env);
+        if (!student) {
+          return jsonResponse({ error: 'Kamu harus masuk dulu untuk menghapus akun.' }, 401);
+        }
+
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!password) {
+          return jsonResponse(
+            { error: 'Masukkan kata sandi kamu untuk konfirmasi hapus akun.' },
+            400
+          );
+        }
+
+        const credRow = await env.DB.prepare(
+          'SELECT password_hash, password_salt FROM students WHERE id = ? LIMIT 1'
+        )
+          .bind(student.id)
+          .first<{ password_hash: string | null; password_salt: string | null }>();
+
+        const valid =
+          credRow && (await verifyPassword(password, credRow.password_hash, credRow.password_salt));
+        if (!valid) {
+          return jsonResponse({ error: 'Kata sandi belum cocok. Cek lagi ya!' }, 401);
+        }
+
+        // Remove any uploaded homework images in R2 / D1 fallback
+        const { results: hwRows } = await env.DB.prepare(
+          'SELECT image_key FROM homework_sessions WHERE student_id = ? AND image_key IS NOT NULL'
+        )
+          .bind(student.id)
+          .all<{ image_key: string | null }>();
+
+        for (const row of hwRows ?? []) {
+          if (row.image_key && isValidImageKey(row.image_key)) {
+            if (env.IMAGES_BUCKET) {
+              await env.IMAGES_BUCKET.delete(row.image_key).catch(() => {});
+            }
+            await env.DB.prepare('DELETE FROM homework_images WHERE image_key = ?')
+              .bind(row.image_key)
+              .run()
+              .catch(() => {});
+          }
+        }
+
+        await ensurePasswordResetTable(env.DB);
+        await env.DB.prepare('DELETE FROM password_reset_codes WHERE student_id = ?')
+          .bind(student.id)
+          .run()
+          .catch(() => {});
+        await env.DB.prepare('DELETE FROM ad_reward_sessions WHERE student_id = ?')
+          .bind(student.id)
+          .run()
+          .catch(() => {});
+        await env.DB.prepare('DELETE FROM payment_orders WHERE student_id = ?')
+          .bind(student.id)
+          .run()
+          .catch(() => {});
+        await env.DB.prepare('DELETE FROM coin_transactions WHERE student_id = ?')
+          .bind(student.id)
+          .run()
+          .catch(() => {});
+        await env.DB.prepare('DELETE FROM homework_sessions WHERE student_id = ?')
+          .bind(student.id)
+          .run()
+          .catch(() => {});
+        await env.DB.prepare('DELETE FROM students WHERE id = ?').bind(student.id).run();
+
+        return jsonResponse({ ok: true }, 200, {
+          'Set-Cookie': buildClearSessionCookie(isHttpsRequest(request), 'lax'),
+        });
+      }
+
+      // POST /api/student/password-reset/request (send 6-digit OTP via Wautomation WhatsApp)
+      if (pathname === '/api/student/password-reset/request' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        if (!whatsapp) {
+          return jsonResponse({ error: 'Nomor WA belum valid nih. Contoh: 081234567890' }, 400);
+        }
+
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const waCfg = getEffectiveWautomationConfig(env, storedSettings);
+        if (!isWautomationConfigured(waCfg)) {
+          return jsonResponse(
+            {
+              error:
+                'Layanan reset kata sandi via WhatsApp belum diaktifkan. Hubungi admin Guru Les untuk mengaktifkan Wautomation.',
+            },
+            503
+          );
+        }
+
+        await ensurePasswordResetTable(env.DB);
+        const nowMs = Date.now();
+        const oneHourAgoIso = new Date(nowMs - 60 * 60 * 1000).toISOString();
+        const { results: recentRows } = await env.DB.prepare(
+          `SELECT id, created_at FROM password_reset_codes
+           WHERE whatsapp = ? AND created_at >= ?
+           ORDER BY created_at DESC LIMIT 10`
+        )
+          .bind(whatsapp, oneHourAgoIso)
+          .all<{ id: string; created_at: string }>();
+
+        if (recentRows && recentRows.length > 0) {
+          const elapsedMs = nowMs - Date.parse(recentRows[0].created_at);
+          if (elapsedMs < PASSWORD_RESET_COOLDOWN_MS) {
+            const waitSec = Math.max(1, Math.ceil((PASSWORD_RESET_COOLDOWN_MS - elapsedMs) / 1000));
+            return jsonResponse(
+              {
+                error: `Tunggu ${waitSec} detik lagi sebelum kirim ulang kode ya.`,
+                retryAfterSeconds: waitSec,
+              },
+              429
+            );
+          }
+          if (recentRows.length >= PASSWORD_RESET_MAX_PER_HOUR) {
+            return jsonResponse(
+              { error: 'Terlalu banyak permintaan kode reset. Coba lagi dalam 1 jam ya.' },
+              429
+            );
+          }
+        }
+
+        const studentRow = await env.DB.prepare(
+          'SELECT id, name, whatsapp FROM students WHERE whatsapp = ? LIMIT 1'
+        )
+          .bind(whatsapp)
+          .first<{ id: string; name: string; whatsapp: string }>();
+
+        if (!studentRow) {
+          return jsonResponse(
+            {
+              error:
+                'Nomor WA ini belum terdaftar di Guru Les. Cek nomornya atau daftar akun baru ya.',
+            },
+            404
+          );
+        }
+
+        const otpCode = generateNumericOtp(6);
+        const otpSalt = generateOtpSalt();
+        const otpHash = await hashOtpCode(otpCode, otpSalt);
+        const nowIso = new Date(nowMs).toISOString();
+        const expiresAt = new Date(nowMs + PASSWORD_RESET_OTP_TTL_MS).toISOString();
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+
+        const sendRes = await sendWautomationMessage(
+          waCfg,
+          whatsapp,
+          buildPasswordResetWhatsAppText(studentRow.name, otpCode, runtime.appName || 'Guru Les')
+        );
+
+        if (!sendRes.ok) {
+          return jsonResponse(
+            {
+              error: `Gagal mengirim kode ke WhatsApp (${sendRes.error || 'gangguan gateway'}). Coba lagi sebentar ya.`,
+            },
+            502
+          );
+        }
+
+        await env.DB.prepare(
+          'UPDATE password_reset_codes SET used_at = ? WHERE student_id = ? AND used_at IS NULL'
+        )
+          .bind(nowIso, studentRow.id)
+          .run();
+
+        await env.DB.prepare(
+          `INSERT INTO password_reset_codes (id, student_id, whatsapp, code_hash, code_salt, attempts, expires_at, used_at, created_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?)`
+        )
+          .bind(randomId('rst'), studentRow.id, whatsapp, otpHash, otpSalt, expiresAt, nowIso)
+          .run();
+
+        return jsonResponse({
+          ok: true,
+          expiresInSeconds: Math.round(PASSWORD_RESET_OTP_TTL_MS / 1000),
+          cooldownSeconds: Math.round(PASSWORD_RESET_COOLDOWN_MS / 1000),
+        });
+      }
+
+      // POST /api/student/password-reset/confirm
+      if (pathname === '/api/student/password-reset/confirm' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        const code = typeof body.code === 'string' ? body.code.replace(/\D/g, '').trim() : '';
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+        if (!whatsapp) {
+          return jsonResponse({ error: 'Nomor WA tidak valid.' }, 400);
+        }
+        if (!/^\d{6}$/.test(code)) {
+          return jsonResponse(
+            { error: 'Masukkan 6 digit kode verifikasi yang dikirim ke WA kamu ya.' },
+            400
+          );
+        }
+        if (newPassword.length < 6 || newPassword.length > 100) {
+          return jsonResponse({ error: 'Kata sandi baru minimal 6 karakter ya!' }, 400);
+        }
+
+        const studentRow = await env.DB.prepare(
+          'SELECT id FROM students WHERE whatsapp = ? LIMIT 1'
+        )
+          .bind(whatsapp)
+          .first<{ id: string }>();
+
+        if (!studentRow) {
+          return jsonResponse({ error: 'Kode verifikasi tidak valid atau sudah kedaluwarsa.' }, 400);
+        }
+
+        await ensurePasswordResetTable(env.DB);
+        const latest = await env.DB.prepare(
+          `SELECT id, student_id, whatsapp, code_hash, code_salt, attempts, expires_at, used_at, created_at
+           FROM password_reset_codes
+           WHERE student_id = ? AND used_at IS NULL
+           ORDER BY created_at DESC LIMIT 1`
+        )
+          .bind(studentRow.id)
+          .first<PasswordResetRow>();
+
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        if (!latest || Date.parse(latest.expires_at) < nowMs) {
+          return jsonResponse(
+            { error: 'Kode verifikasi sudah kedaluwarsa. Minta kode baru ya!' },
+            400
+          );
+        }
+
+        if (Number(latest.attempts) >= PASSWORD_RESET_MAX_ATTEMPTS) {
+          await env.DB.prepare('UPDATE password_reset_codes SET used_at = ? WHERE id = ?')
+            .bind(nowIso, latest.id)
+            .run();
+          return jsonResponse(
+            { error: 'Terlalu banyak percobaan salah. Minta kode reset baru ya.' },
+            429
+          );
+        }
+
+        const matches = await verifyOtpCodeHash(code, latest.code_salt, latest.code_hash);
+        if (!matches) {
+          const nextAttempts = Number(latest.attempts) + 1;
+          await env.DB.prepare('UPDATE password_reset_codes SET attempts = ? WHERE id = ?')
+            .bind(nextAttempts, latest.id)
+            .run();
+          const remaining = Math.max(0, PASSWORD_RESET_MAX_ATTEMPTS - nextAttempts);
+          return jsonResponse(
+            {
+              error:
+                remaining > 0
+                  ? `Kode verifikasi salah. Sisa percobaan: ${remaining}x.`
+                  : 'Terlalu banyak percobaan salah. Minta kode reset baru ya.',
+            },
+            400
+          );
+        }
+
+        const { hash, salt } = await hashPassword(newPassword);
+        await env.DB.prepare(
+          'UPDATE students SET password_hash = ?, password_salt = ?, session_token_hash = NULL, updated_at = ? WHERE id = ?'
+        )
+          .bind(hash, salt, nowIso, studentRow.id)
+          .run();
+
+        await env.DB.prepare('UPDATE password_reset_codes SET used_at = ? WHERE id = ?')
+          .bind(nowIso, latest.id)
+          .run();
+
+        return jsonResponse({ ok: true });
+      }
+
       // GET /api/images/:key (authenticated & scoped to owner)
       const imageMatch = pathname.match(/^\/api\/images\/([^/]+)$/);
       if (imageMatch && method === 'GET') {
@@ -2900,11 +3231,13 @@ export default {
         const storedSettings = await loadStoredAppSettings(env.DB);
         const settings = resolveRuntimeSettings(env, storedSettings);
         const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        const waCfg = getEffectiveWautomationConfig(env, storedSettings);
         const secrets = computeAdminSecretStatus(env, storedSettings);
         const payload: AdminSettingsResponse = {
           settings,
           secrets,
           paymentMode: getPaymentGatewayMode(bpEnv),
+          wautomationConfigured: isWautomationConfigured(waCfg),
           defaultCallbackPath: '/api/payments/binderpay/webhook',
         };
         return jsonResponse(payload);
@@ -2972,6 +3305,19 @@ export default {
           }
           nextStored.binderpayCallbackUrl = trimmed ? isSafeHttpsUrlString(trimmed) : '';
         }
+        if (typeof body.wautomationBaseUrl === 'string') {
+          const trimmed = body.wautomationBaseUrl.trim();
+          if (trimmed && !isSafeHttpsUrlString(trimmed)) {
+            return jsonResponse(
+              { error: 'Base URL Wautomation harus berupa URL HTTPS publik yang valid.' },
+              400
+            );
+          }
+          nextStored.wautomationBaseUrl = trimmed ? isSafeHttpsUrlString(trimmed) : '';
+        }
+        if (typeof body.wautomationInstanceId === 'string') {
+          nextStored.wautomationInstanceId = sanitizeText(body.wautomationInstanceId, 100);
+        }
         if (Array.isArray(body.packages)) {
           nextStored.packages = sanitizePackages(body.packages);
         }
@@ -2992,19 +3338,61 @@ export default {
         } else if (typeof body.adPostbackSecret === 'string' && body.adPostbackSecret.trim()) {
           nextStored.adPostbackSecret = body.adPostbackSecret.trim().slice(0, 128);
         }
+        if (body.clearWautomationApiKey === true) {
+          delete nextStored.wautomationApiKey;
+        } else if (typeof body.wautomationApiKey === 'string' && body.wautomationApiKey.trim()) {
+          nextStored.wautomationApiKey = body.wautomationApiKey.trim().slice(0, 240);
+        }
 
         await saveStoredAppSettings(env.DB, nextStored);
 
         const settings = resolveRuntimeSettings(env, nextStored);
         const bpEnv = buildEffectiveBinderPayEnv(env, nextStored);
+        const waCfg = getEffectiveWautomationConfig(env, nextStored);
         const secrets = computeAdminSecretStatus(env, nextStored);
         const payload: AdminSettingsResponse = {
           settings,
           secrets,
           paymentMode: getPaymentGatewayMode(bpEnv),
+          wautomationConfigured: isWautomationConfigured(waCfg),
           defaultCallbackPath: '/api/payments/binderpay/webhook',
         };
         return jsonResponse(payload);
+      }
+
+      // POST /api/admin/wautomation/test
+      if (pathname === '/api/admin/wautomation/test' && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        if (!whatsapp) {
+          return jsonResponse(
+            { error: 'Nomor WhatsApp tujuan tidak valid. Contoh: 081234567890' },
+            400
+          );
+        }
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const waCfg = getEffectiveWautomationConfig(env, storedSettings);
+        if (!isWautomationConfigured(waCfg)) {
+          return jsonResponse(
+            { error: 'API Key Wautomation belum diatur. Simpan API Key dulu ya.' },
+            400
+          );
+        }
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const result = await sendWautomationMessage(
+          waCfg,
+          whatsapp,
+          `Tes koneksi WhatsApp dari *${runtime.appName || 'Guru Les'}* berhasil! Integrasi Wautomation siap digunakan untuk reset kata sandi siswa.`
+        );
+        if (!result.ok) {
+          return jsonResponse(
+            { error: result.error || 'Gagal mengirim pesan tes ke Wautomation.' },
+            502
+          );
+        }
+        return jsonResponse({ ok: true, messageId: result.messageId ?? null });
       }
 
       return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);

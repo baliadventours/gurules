@@ -23,8 +23,8 @@ import {
   RegistrationWelcomeView,
   StudentAuthView,
   type LoginPayload,
+  type PasswordResetConfirmPayload,
   type RegisterPayload,
-  type StudentAuthMode,
 } from './components/StudentAuthView.tsx';
 import {
   AD_REWARD_COINS,
@@ -158,9 +158,9 @@ const IllustrationFrame: React.FC<{
   if (broken) {
     return (
       <div
-        className={`flex aspect-[4/3] w-full flex-col items-center justify-center rounded-[28px] bg-[#EDF6FC] px-6 text-center text-[#1D4ED8] ${className}`}
+        className={`flex aspect-[4/3] w-full flex-col items-center justify-center rounded-[28px] bg-[#FFF4E8] px-6 text-center text-[#C2410C] ${className}`}
       >
-        <Sun className="h-10 w-10 text-[#D97706]" aria-hidden="true" />
+        <Sun className="h-10 w-10 text-[#F97316]" aria-hidden="true" />
         <p className="mt-3 font-display text-lg font-bold">{fallbackLabel}</p>
       </div>
     );
@@ -168,7 +168,7 @@ const IllustrationFrame: React.FC<{
 
   return (
     <div
-      className={`overflow-hidden rounded-[28px] bg-[#EDF6FC] ring-1 ring-[#E7E2D8] ${className}`}
+      className={`overflow-hidden rounded-[28px] bg-[#FFF4E8] ring-1 ring-[#FED7AA] ${className}`}
     >
       <img
         src={src}
@@ -194,7 +194,7 @@ export function App() {
   const [student, setStudent] = useState<StudentProfile | null>(null);
 
   // Auth mode & post-registration welcome screen state
-  const [authMode, setAuthMode] = useState<StudentAuthMode>('register');
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
   const [showRegistrationWelcome, setShowRegistrationWelcome] = useState(false);
 
   // Navigation & simplified single-screen homework workflow
@@ -238,13 +238,6 @@ export function App() {
   // Profile modal
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const openAdminPanel = useCallback(() => {
-    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin')) {
-      window.history.pushState({}, '', '/admin');
-    }
-    setIsAdminRoute(true);
-  }, []);
-
   const closeAdminPanel = useCallback(() => {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
       window.history.pushState({}, '', '/');
@@ -269,7 +262,7 @@ export function App() {
         welcomeBonus?: number;
         paymentMode?: 'sandbox-preview' | 'binderpay';
       }>('/api/coins/packages');
-      if (cfg.appName) setAppName(cfg.appName);
+      if (cfg.appName && cfg.appName !== 'PR Pintar') setAppName(cfg.appName);
       if (Array.isArray(cfg.packages) && cfg.packages.length > 0) setCoinPackages(cfg.packages);
       if (typeof cfg.solveCost === 'number' && cfg.solveCost >= 1) setSolveCostCoins(cfg.solveCost);
       if (typeof cfg.welcomeBonus === 'number' && cfg.welcomeBonus >= 0) {
@@ -413,6 +406,23 @@ export function App() {
     [completeStudentSession]
   );
 
+  const handleRequestPasswordReset = useCallback(async (whatsapp: string) => {
+    return apiRequest<{ ok: boolean; cooldownSeconds?: number; expiresInSeconds?: number }>(
+      '/api/student/password-reset/request',
+      {
+        method: 'POST',
+        body: JSON.stringify({ whatsapp }),
+      }
+    );
+  }, []);
+
+  const handleConfirmPasswordReset = useCallback(async (payload: PasswordResetConfirmPayload) => {
+    await apiRequest<{ ok: boolean }>('/api/student/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }, []);
+
   const handleSaveProfile = async (name: string, grade: string) => {
     const data = await apiRequest<{ student: StudentProfile }>('/api/student/me', {
       method: 'PATCH',
@@ -426,12 +436,11 @@ export function App() {
     );
   };
 
-  const handleLogout = async () => {
-    await apiRequest('/api/student/logout', { method: 'POST' }).catch(() => {});
+  const resetClientSessionState = (nextAuthMode: 'register' | 'login') => {
     clearStoredSessionToken();
     setStudent(null);
     setShowRegistrationWelcome(false);
-    setAuthMode('login');
+    setAuthMode(nextAuthMode);
     setActiveView('work');
     setWorkStep('compose');
     setSelectedSubject(null);
@@ -445,6 +454,19 @@ export function App() {
     setNeedsAuth(false);
     setSolveError(null);
     setOpenedFromHistory(false);
+  };
+
+  const handleLogout = async () => {
+    await apiRequest('/api/student/logout', { method: 'POST' }).catch(() => {});
+    resetClientSessionState('login');
+  };
+
+  const handleDeleteAccount = async (password: string) => {
+    await apiRequest<{ ok: boolean }>('/api/student/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+    resetClientSessionState('register');
   };
 
   // Poll background solve job cleanly so photo/upload NEVER hits browser or gateway timeout
@@ -865,18 +887,20 @@ export function App() {
   return (
     <div className="sky-daylight-canvas flex h-[100dvh] flex-col overflow-hidden text-[#182233]">
       {/* Top bar */}
-      <header className="z-30 shrink-0 border-b border-[#E7E2D8]/80 bg-[#FBF9F4]/90 backdrop-blur-md">
+      <header className="z-30 shrink-0 border-b border-[#F3DFC8]/80 bg-[#FFFDF9]/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => {
               if (student) startFreshHomework();
             }}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-[#F97316] cursor-pointer"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#182233] text-white">
-              <Sun className="h-4 w-4 text-[#FDE047]" aria-hidden="true" />
-            </span>
+            <img
+              src="/pwa-192x192.png"
+              alt={appName}
+              className="h-9 w-9 rounded-xl object-cover shadow-xs ring-1 ring-[#FED7AA]"
+            />
             <span className="font-display text-lg tracking-tight text-[#182233] sm:text-xl">
               {appName}
             </span>
@@ -893,10 +917,10 @@ export function App() {
                   setShowRegistrationWelcome(false);
                   setActiveView('work');
                 }}
-                className={`transition-colors whitespace-nowrap shrink-0 ${
+                className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'work'
-                    ? 'text-[#182233] underline decoration-[#2563EB] decoration-2 underline-offset-8'
-                    : 'hover:text-[#182233]'
+                    ? 'text-[#182233] underline decoration-[#F97316] decoration-2 underline-offset-8'
+                    : 'hover:text-[#EA580C]'
                 }`}
               >
                 Belajar
@@ -904,10 +928,10 @@ export function App() {
               <button
                 type="button"
                 onClick={openHistoryTab}
-                className={`transition-colors whitespace-nowrap shrink-0 ${
+                className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'history'
-                    ? 'text-[#182233] underline decoration-[#2563EB] decoration-2 underline-offset-8'
-                    : 'hover:text-[#182233]'
+                    ? 'text-[#182233] underline decoration-[#F97316] decoration-2 underline-offset-8'
+                    : 'hover:text-[#EA580C]'
                 }`}
               >
                 Riwayat
@@ -915,10 +939,10 @@ export function App() {
               <button
                 type="button"
                 onClick={openCoinsTab}
-                className={`transition-colors whitespace-nowrap shrink-0 ${
+                className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === 'coins'
-                    ? 'text-[#B45309] underline decoration-[#D97706] decoration-2 underline-offset-8'
-                    : 'hover:text-[#182233]'
+                    ? 'text-[#C2410C] underline decoration-[#F97316] decoration-2 underline-offset-8'
+                    : 'hover:text-[#EA580C]'
                 }`}
               >
                 Beli Koin
@@ -926,7 +950,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setProfileOpen(true)}
-                className="transition-colors hover:text-[#182233] whitespace-nowrap shrink-0"
+                className="transition-colors hover:text-[#EA580C] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Profil
               </button>
@@ -939,14 +963,14 @@ export function App() {
             <button
               type="button"
               onClick={openCoinsTab}
-              className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#FEF3C7] px-3.5 py-1.5 text-sm font-bold text-[#92400E] ring-1 ring-[#FDE68A] hover:bg-[#FDE68A] whitespace-nowrap shrink-0"
+              className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#FFF7ED] px-3.5 py-1.5 text-sm font-bold text-[#9A3412] ring-1 ring-[#FED7AA] hover:bg-[#FFEDD5] whitespace-nowrap shrink-0 cursor-pointer"
               title="Saldo koin kamu"
             >
-              <Coins className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
+              <Coins className="h-4 w-4 text-[#F97316]" aria-hidden="true" />
               <span className="tabular-nums">{student.coins} Koin</span>
             </button>
           ) : (
-            <span className="text-xs font-bold text-[#5B6472] whitespace-nowrap shrink-0">
+            <span className="text-xs font-bold text-[#9A3412]/75 whitespace-nowrap shrink-0">
               SD · SMP · SMA · SMK
             </span>
           )}
@@ -975,7 +999,8 @@ export function App() {
             illustrationSrc={ONBOARDING_ILLUSTRATION}
             onRegister={handleRegister}
             onLogin={handleLogin}
-            onOpenAdmin={openAdminPanel}
+            onRequestPasswordReset={handleRequestPasswordReset}
+            onConfirmPasswordReset={handleConfirmPasswordReset}
           />
         ) : showRegistrationWelcome ? (
           <RegistrationWelcomeView
@@ -1061,10 +1086,10 @@ export function App() {
                       setInputError(null);
                       setSolveError(null);
                     }}
-                    className={`playful-press min-h-[40px] rounded-2xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`playful-press min-h-[40px] rounded-2xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
-                        ? 'border-[#182233] bg-[#182233] text-white'
-                        : 'border-[#E7E2D8] bg-white text-[#334155] hover:border-[#2563EB] hover:text-[#1D4ED8]'
+                        ? 'border-[#EA580C] bg-[#F97316] text-white'
+                        : 'border-[#F3DFC8] bg-white text-[#334155] hover:border-[#FB923C] hover:text-[#C2410C]'
                     }`}
                   >
                     {subject.shortLabel}
@@ -1088,7 +1113,7 @@ export function App() {
                       setNeedsAuth(false);
                       setSolveError(null);
                     }}
-                    className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#F97316] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#EA580C] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Daftar Ulang
                   </button>
@@ -1099,7 +1124,7 @@ export function App() {
                         type="button"
                         disabled={adStarting}
                         onClick={handleStartAdFromComposer}
-                        className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#059669] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0"
+                        className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#059669] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
                         Koin Gratis (+{AD_REWARD_COINS})
@@ -1108,7 +1133,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={openCoinsTab}
-                      className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D97706] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#B45309] whitespace-nowrap shrink-0"
+                      className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#F97316] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#EA580C] whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Coins className="h-4 w-4" />
                       Isi Koin
@@ -1131,8 +1156,8 @@ export function App() {
                 setDragActive(false);
                 handleFileUpload(e.dataTransfer.files?.[0]);
               }}
-              className={`mt-4 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(24,34,51,0.1)] ring-1 transition-colors sm:p-5 ${
-                dragActive ? 'ring-2 ring-[#2563EB] bg-[#F5FAFF]' : 'ring-[#E7E2D8]'
+              className={`mt-4 rounded-3xl bg-white p-4 shadow-[0_8px_24px_-12px_rgba(234,88,12,0.12)] ring-1 transition-colors sm:p-5 ${
+                dragActive ? 'ring-2 ring-[#F97316] bg-[#FFF7ED]' : 'ring-[#F3DFC8]'
               }`}
             >
               <label
@@ -1143,13 +1168,13 @@ export function App() {
               </label>
 
               {imageCompressing && (
-                <div className="mt-3 rounded-2xl bg-[#FBF9F4] px-4 py-3 text-sm font-bold text-[#5B6472] ring-1 ring-[#E7E2D8]">
+                <div className="mt-3 rounded-2xl bg-[#FFFBF7] px-4 py-3 text-sm font-bold text-[#7C5A3E] ring-1 ring-[#F3DFC8]">
                   Mengoptimalkan foto biar cepat dibaca...
                 </div>
               )}
 
               {imageDataUrl && !imageCompressing && (
-                <div className="mt-3 flex items-center gap-2.5 rounded-2xl bg-[#FBF9F4] p-2.5 ring-1 ring-[#E7E2D8]">
+                <div className="mt-3 flex items-center gap-2.5 rounded-2xl bg-[#FFFBF7] p-2.5 ring-1 ring-[#F3DFC8]">
                   <img
                     src={imageDataUrl}
                     alt="Pratinjau foto soal"
@@ -1164,16 +1189,16 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setCropSource(imageDataUrl)}
-                    className="playful-press inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-[#E7E2D8] bg-white px-3 py-1.5 text-xs font-bold text-[#182233] hover:border-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap"
+                    className="playful-press inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-[#F3DFC8] bg-white px-3 py-1.5 text-xs font-bold text-[#182233] hover:border-[#F97316] hover:text-[#C2410C] whitespace-nowrap cursor-pointer"
                   >
-                    <Crop className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                    <Crop className="h-3.5 w-3.5 text-[#F97316]" aria-hidden="true" />
                     Potong
                   </button>
                   <button
                     type="button"
                     onClick={() => setImageDataUrl(null)}
                     aria-label="Hapus foto"
-                    className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-[#5B6472] hover:bg-[#FEE2E2] hover:text-[#DC2626]"
+                    className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-[#5B6472] hover:bg-[#FEE2E2] hover:text-[#DC2626] cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1194,7 +1219,7 @@ export function App() {
                     ? 'Catatan opsional (misal: kerjakan nomor 2 saja)...'
                     : activeSubject?.sampleQuestion || 'Ketik soal PR kamu di sini...'
                 }
-                className="mt-3 w-full resize-none rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-4 py-3 text-base leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB] focus:bg-white"
+                className="mt-3 w-full resize-none rounded-2xl border border-[#F3DFC8] bg-[#FFFDF9] px-4 py-3 text-base leading-relaxed text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#F97316] focus:bg-white"
               />
 
               {inputError && (
@@ -1212,9 +1237,9 @@ export function App() {
                       setInputMode('camera');
                       setCameraOpen(true);
                     }}
-                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#F97316] hover:bg-[#FFF7ED] hover:text-[#C2410C] whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Camera className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+                    <Camera className="h-4 w-4 text-[#F97316]" aria-hidden="true" />
                     Foto
                   </button>
 
@@ -1222,9 +1247,9 @@ export function App() {
                     type="button"
                     onClick={() => uploadInputRef.current?.click()}
                     disabled={imageCompressing}
-                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#E7E2D8] bg-[#FBF9F4] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#2563EB] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0"
+                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#F97316] hover:bg-[#FFF7ED] hover:text-[#C2410C] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <ImagePlus className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
+                    <ImagePlus className="h-4 w-4 text-[#EA580C]" aria-hidden="true" />
                     {imageCompressing ? 'Memproses...' : 'Upload'}
                   </button>
                   <input
@@ -1246,7 +1271,7 @@ export function App() {
                         type="button"
                         disabled={adStarting}
                         onClick={handleStartAdFromComposer}
-                        className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#059669] px-4 py-2 font-display text-sm text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0 sm:text-base"
+                        className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#059669] px-4 py-2 font-display text-sm text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0 sm:text-base cursor-pointer"
                       >
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
                         Koin Gratis (+{adRewardStatus?.rewardCoins ?? AD_REWARD_COINS})
@@ -1255,7 +1280,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={openCoinsTab}
-                      className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#D97706] px-5 py-2 font-display text-sm text-white hover:bg-[#B45309] whitespace-nowrap shrink-0 sm:text-base"
+                      className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#F97316] px-5 py-2 font-display text-sm text-white hover:bg-[#EA580C] whitespace-nowrap shrink-0 sm:text-base cursor-pointer"
                     >
                       <Coins className="h-4 w-4" />
                       Isi Koin
@@ -1265,7 +1290,7 @@ export function App() {
                   <button
                     type="submit"
                     disabled={imageCompressing}
-                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#2563EB] px-5 py-2 font-display text-sm text-white shadow-sm hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 sm:text-base"
+                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#F97316] px-5 py-2 font-display text-sm text-white shadow-[0_10px_20px_-10px_rgba(249,115,22,0.7)] hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 sm:text-base cursor-pointer"
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
                     Kerjain · {solveCostCoins} Koin
@@ -1277,7 +1302,7 @@ export function App() {
         ) : workStep === 'processing' ? (
           /* Warm processing state */
           <section
-            className="animate-calm-enter mx-auto w-full max-w-xl rounded-3xl bg-white p-6 text-center shadow-[0_8px_24px_-12px_rgba(24,34,51,0.1)] ring-1 ring-[#E7E2D8] sm:p-8"
+            className="animate-calm-enter mx-auto w-full max-w-xl rounded-3xl bg-white p-6 text-center shadow-[0_8px_24px_-12px_rgba(234,88,12,0.12)] ring-1 ring-[#F3DFC8] sm:p-8"
             aria-live="polite"
           >
             <h1 className="font-display text-xl leading-snug text-[#182233] sm:text-2xl">
@@ -1292,8 +1317,8 @@ export function App() {
               />
             </div>
 
-            <div className="mx-auto mt-4 h-2 w-full max-w-xs overflow-hidden rounded-full bg-[#ECE8DE]">
-              <div className="animate-gentle-progress h-full w-1/2 rounded-full bg-[#2563EB]" />
+            <div className="mx-auto mt-4 h-2 w-full max-w-xs overflow-hidden rounded-full bg-[#FFEDD5]">
+              <div className="animate-gentle-progress h-full w-1/2 rounded-full bg-[#F97316]" />
             </div>
 
             <p className="mt-3 text-sm font-bold text-[#5B6472]">
@@ -1395,12 +1420,13 @@ export function App() {
       {student && (
         <ProfileModal
           isOpen={profileOpen}
+          appName={appName}
           student={student}
           onClose={() => setProfileOpen(false)}
           onSave={handleSaveProfile}
           onOpenCoins={openCoinsTab}
-          onOpenAdmin={openAdminPanel}
           onLogout={handleLogout}
+          onDeleteAccount={handleDeleteAccount}
         />
       )}
 

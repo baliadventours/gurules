@@ -9,6 +9,11 @@ import {
 } from './coins.ts';
 import type { BinderPayEnv } from './binderpay.ts';
 import type { AdminSecretStatus, AppRuntimeSettings, CoinPackage } from './types.ts';
+import {
+  DEFAULT_WAUTOMATION_BASE_URL,
+  isSafePublicHttpsUrl,
+  type WautomationConfig,
+} from './wautomation.ts';
 
 export const ADMIN_COOKIE_NAME = 'pr_pintar_admin_session';
 
@@ -34,24 +39,20 @@ export interface StoredAppSettings extends Partial<AppRuntimeSettings> {
   binderpayPrivateKey?: string;
   binderpayPublicKey?: string;
   adPostbackSecret?: string;
+  wautomationApiKey?: string;
 }
 
 export interface SettingsEnvSource extends BinderPayEnv {
   AD_REWARD_DIRECT_LINK?: string;
   AD_POSTBACK_SECRET?: string;
   AD_REWARD_WATCH_SECONDS?: string;
+  WAUTOMATION_BASE_URL?: string;
+  WAUTOMATION_INSTANCE_ID?: string;
+  WAUTOMATION_API_KEY?: string;
 }
 
 export function isSafeHttpsUrlString(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' ? parsed.toString() : '';
-  } catch {
-    return '';
-  }
+  return isSafePublicHttpsUrl(raw);
 }
 
 export function clampInt(val: unknown, min: number, max: number, fallback: number): number {
@@ -118,11 +119,21 @@ export function resolveRuntimeSettings(
     ? vaCandidate
     : 'BCA';
 
+  const resolvedWaBase =
+    (s.wautomationBaseUrl !== undefined
+      ? isSafePublicHttpsUrl(s.wautomationBaseUrl)
+      : isSafePublicHttpsUrl(env.WAUTOMATION_BASE_URL)) || DEFAULT_WAUTOMATION_BASE_URL;
+
+  const resolvedWaInstance =
+    s.wautomationInstanceId !== undefined
+      ? String(s.wautomationInstanceId ?? '').trim().slice(0, 100)
+      : (env.WAUTOMATION_INSTANCE_ID || '').trim().slice(0, 100);
+
   return {
     appName:
       typeof s.appName === 'string' && s.appName.trim()
         ? s.appName.trim().slice(0, 40)
-        : 'PR Pintar',
+        : 'Guru Les',
     welcomeBonusCoins: clampInt(s.welcomeBonusCoins, 0, 1000, WELCOME_BONUS_COINS),
     solveCostCoins: clampInt(s.solveCostCoins, 1, 100, SOLVE_COST_COINS),
     adRewardCoins: clampInt(s.adRewardCoins, 1, 20, AD_REWARD_COINS),
@@ -147,6 +158,8 @@ export function resolveRuntimeSettings(
       s.binderpayCallbackUrl !== undefined
         ? isSafeHttpsUrlString(s.binderpayCallbackUrl)
         : isSafeHttpsUrlString(env.BINDERPAY_CALLBACK_URL),
+    wautomationBaseUrl: resolvedWaBase,
+    wautomationInstanceId: resolvedWaInstance,
     packages: sanitizePackages(s.packages),
   };
 }
@@ -170,6 +183,19 @@ export function buildEffectiveBinderPayEnv(
   };
 }
 
+export function getEffectiveWautomationConfig(
+  env: SettingsEnvSource,
+  stored?: StoredAppSettings | null
+): WautomationConfig {
+  const effective = resolveRuntimeSettings(env, stored);
+  const s = stored ?? {};
+  return {
+    baseUrl: effective.wautomationBaseUrl || DEFAULT_WAUTOMATION_BASE_URL,
+    instanceId: effective.wautomationInstanceId || '',
+    apiKey: env.WAUTOMATION_API_KEY?.trim() || s.wautomationApiKey?.trim() || '',
+  };
+}
+
 export function getEffectiveAdPostbackSecret(
   env: SettingsEnvSource,
   stored?: StoredAppSettings | null
@@ -187,6 +213,8 @@ export function computeAdminSecretStatus(
   const dbPub = Boolean(stored?.binderpayPublicKey?.trim());
   const envAd = Boolean(env.AD_POSTBACK_SECRET?.trim());
   const dbAd = Boolean(stored?.adPostbackSecret?.trim());
+  const envWa = Boolean(env.WAUTOMATION_API_KEY?.trim());
+  const dbWa = Boolean(stored?.wautomationApiKey?.trim());
 
   return {
     hasBinderpayPrivateKey: envPriv || dbPriv,
@@ -195,6 +223,8 @@ export function computeAdminSecretStatus(
     binderpayPublicKeySource: envPub ? 'env' : dbPub ? 'db' : 'none',
     hasAdPostbackSecret: envAd || dbAd,
     adPostbackSecretSource: envAd ? 'env' : dbAd ? 'db' : 'none',
+    hasWautomationApiKey: envWa || dbWa,
+    wautomationApiKeySource: envWa ? 'env' : dbWa ? 'db' : 'none',
   };
 }
 

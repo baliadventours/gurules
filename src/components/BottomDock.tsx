@@ -44,7 +44,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           <BookOpen className="h-5 w-5" aria-hidden="true" />
           <span>Belajar</span>
           {activeTab === 'work' && (
-            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#60A5FA]" aria-hidden="true" />
+            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#FB923C]" aria-hidden="true" />
           )}
         </button>
 
@@ -61,7 +61,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           <Clock className="h-5 w-5" aria-hidden="true" />
           <span>Riwayat</span>
           {activeTab === 'history' && (
-            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#60A5FA]" aria-hidden="true" />
+            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#FB923C]" aria-hidden="true" />
           )}
         </button>
 
@@ -72,11 +72,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             onClick={onNewHomework}
             aria-label="Kerjakan PR baru"
             title="Kerjakan PR baru"
-            className="playful-press -mt-6 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-gradient-to-b from-[#3B82F6] to-[#1D4ED8] text-white shadow-[0_10px_20px_-4px_rgba(37,99,235,0.65)] ring-[3px] ring-[#FBF9F4] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+            className="playful-press -mt-6 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-gradient-to-b from-[#FF8533] to-[#EA580C] text-white shadow-[0_10px_20px_-4px_rgba(249,115,22,0.65)] ring-[3px] ring-[#FBF9F4] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F97316] cursor-pointer"
           >
             <Plus className="h-6 w-6 stroke-[2.75]" aria-hidden="true" />
           </button>
-          <span className="mt-0.5 text-[10.5px] font-bold text-[#93C5FD] whitespace-nowrap">
+          <span className="mt-0.5 text-[10.5px] font-bold text-[#FDBA74] whitespace-nowrap">
             PR Baru
           </span>
         </div>
@@ -87,14 +87,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           aria-current={activeTab === 'coins' ? 'page' : undefined}
           className={`${itemBase} ${
             activeTab === 'coins'
-              ? 'bg-[#F59E0B]/20 text-[#FDE68A]'
-              : 'text-[#FCD34D]/85 hover:text-[#FDE68A]'
+              ? 'bg-[#F97316]/20 text-[#FED7AA]'
+              : 'text-[#FDBA74]/90 hover:text-[#FED7AA]'
           }`}
         >
           <Coins className="h-5 w-5" aria-hidden="true" />
           <span className="tabular-nums">{coins} Koin</span>
           {activeTab === 'coins' && (
-            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#FBBF24]" aria-hidden="true" />
+            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#FB923C]" aria-hidden="true" />
           )}
         </button>
 
@@ -111,7 +111,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           <UserRound className="h-5 w-5" aria-hidden="true" />
           <span>Profil</span>
           {activeTab === 'profile' && (
-            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#60A5FA]" aria-hidden="true" />
+            <span className="absolute bottom-0.5 h-0.5 w-4 rounded-full bg-[#FB923C]" aria-hidden="true" />
           )}
         </button>
       </div>

@@ -178,13 +178,13 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-[28px] bg-white shadow-2xl ring-1 ring-[#E7E2D8]">
         <div className="flex items-center justify-between border-b border-[#E7E2D8] px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Crop className="h-5 w-5 text-[#2563EB]" aria-hidden="true" />
+            <Crop className="h-5 w-5 text-[#F97316]" aria-hidden="true" />
             <div>
               <h2 className="font-display text-lg font-bold text-[#182233]">
                 Potong 1 Soal Saja
               </h2>
               <p className="text-xs text-[#5B6472]">
-                Geser kotak biru pas ke soal yang mau dijawab biar bacaannya super akurat.
+                Geser kotak oranye pas ke soal yang mau dijawab biar bacaannya super akurat.
               </p>
             </div>
           </div>
@@ -224,7 +224,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 height: `${crop.h * 100}%`,
                 boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.56)',
               }}
-              className="absolute cursor-move rounded-lg border-2 border-[#60A5FA]"
+              className="absolute cursor-move rounded-lg border-2 border-[#FB923C]"
             >
               {/* Subtle rule-of-thirds guides */}
               <div className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-white/25" />
@@ -235,36 +235,36 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 type="button"
                 aria-label="Tarik sudut kiri atas"
                 onPointerDown={startDrag('nw')}
-                className="absolute -left-3 -top-3 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-full bg-[#2563EB] shadow ring-2 ring-white"
+                className="absolute -left-3 -top-3 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-full bg-[#F97316] shadow ring-2 ring-white"
               />
               <button
                 type="button"
                 aria-label="Tarik sudut kanan atas"
                 onPointerDown={startDrag('ne')}
-                className="absolute -right-3 -top-3 flex h-7 w-7 cursor-nesw-resize items-center justify-center rounded-full bg-[#2563EB] shadow ring-2 ring-white"
+                className="absolute -right-3 -top-3 flex h-7 w-7 cursor-nesw-resize items-center justify-center rounded-full bg-[#F97316] shadow ring-2 ring-white"
               />
               <button
                 type="button"
                 aria-label="Tarik sudut kiri bawah"
                 onPointerDown={startDrag('sw')}
-                className="absolute -bottom-3 -left-3 flex h-7 w-7 cursor-nesw-resize items-center justify-center rounded-full bg-[#2563EB] shadow ring-2 ring-white"
+                className="absolute -bottom-3 -left-3 flex h-7 w-7 cursor-nesw-resize items-center justify-center rounded-full bg-[#F97316] shadow ring-2 ring-white"
               />
               <button
                 type="button"
                 aria-label="Tarik sudut kanan bawah"
                 onPointerDown={startDrag('se')}
-                className="absolute -bottom-3 -right-3 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-full bg-[#2563EB] shadow ring-2 ring-white"
+                className="absolute -bottom-3 -right-3 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-full bg-[#F97316] shadow ring-2 ring-white"
               />
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E7E2D8] bg-[#FBF9F4] px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E7E2D8] bg-[#FFFBF7] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleRotate90}
-              className="playful-press inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl border border-[#E7E2D8] bg-white px-3.5 py-2 text-xs font-bold text-[#182233] hover:border-[#2563EB] whitespace-nowrap shrink-0"
+              className="playful-press inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-white px-3.5 py-2 text-xs font-bold text-[#182233] hover:border-[#F97316] whitespace-nowrap shrink-0"
             >
               <RotateCw className="h-4 w-4 text-[#5B6472]" />
               Putar
@@ -275,7 +275,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 onApply(workingSrc);
                 onClose();
               }}
-              className="playful-press inline-flex min-h-[42px] items-center rounded-2xl border border-[#E7E2D8] bg-white px-3.5 py-2 text-xs font-bold text-[#5B6472] hover:text-[#182233] whitespace-nowrap shrink-0"
+              className="playful-press inline-flex min-h-[42px] items-center rounded-2xl border border-[#F3DFC8] bg-white px-3.5 py-2 text-xs font-bold text-[#5B6472] hover:text-[#182233] whitespace-nowrap shrink-0"
             >
               Pakai Penuh
             </button>
@@ -284,7 +284,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
           <button
             type="button"
             onClick={handleApplyCrop}
-            className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#2563EB] px-5 py-2 font-display text-sm font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap shrink-0"
+            className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#F97316] px-5 py-2 font-display text-sm font-bold text-white hover:bg-[#EA580C] whitespace-nowrap shrink-0"
           >
             <Check className="h-4 w-4" />
             Potong &amp; Pakai

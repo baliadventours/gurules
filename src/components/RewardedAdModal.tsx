@@ -86,7 +86,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
       aria-modal="true"
       aria-labelledby="rewarded-ad-title"
     >
-      <div className="animate-calm-enter w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-[#D9E8F7] sm:p-6">
+      <div className="animate-calm-enter w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-[#FED7AA] sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#059669]">
@@ -109,19 +109,19 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup jendela iklan"
-            className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-[#526581] hover:bg-[#F1F5F9] hover:text-[#17253B]"
+            className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-[#526581] hover:bg-[#FFF7ED] hover:text-[#EA580C]"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Clean sponsor stage (zero innerHTML / no auto-popups) */}
-        <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#F2F8FF] via-[#FBF9F4] to-[#ECFDF5] p-5 text-center ring-1 ring-[#D9E8F7]">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-[#D9E8F7]">
+        <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#FFF4E8] via-[#FBF9F4] to-[#ECFDF5] p-5 text-center ring-1 ring-[#FED7AA]">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-[#FED7AA]">
             {readyToClaim ? (
               <CheckCircle2 className="h-9 w-9 text-[#059669]" aria-hidden="true" />
             ) : (
-              <span className="font-display text-2xl text-[#2563EB] tabular-nums">
+              <span className="font-display text-2xl text-[#F97316] tabular-nums">
                 {secondsLeft}
               </span>
             )}
@@ -134,7 +134,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
           </p>
           <p className="mt-1 text-xs leading-relaxed text-[#526581]">
             {session.configured
-              ? 'Terima kasih sudah mendukung PR Pintar! Koin gratis otomatis dipakai lebih dulu saat kamu kerjain PR.'
+              ? 'Terima kasih sudah mendukung Guru Les! Koin gratis otomatis dipakai lebih dulu saat kamu kerjain PR.'
               : 'Link jaringan iklan belum dipasang, jadi ini hitungan simulasi. Durasi tetap dicek oleh server.'}
           </p>
 
@@ -143,7 +143,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
               href={session.adUrl!}
               target="_blank"
               rel="noopener noreferrer"
-              className="playful-press mt-3.5 inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#2563EB] bg-white px-4 py-2 text-xs font-bold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+              className="playful-press mt-3.5 inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#F97316] bg-white px-4 py-2 text-xs font-bold text-[#EA580C] hover:bg-[#FFF7ED]"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               Buka Halaman Sponsor
@@ -151,10 +151,10 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
           )}
 
           {/* Progress bar */}
-          <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/90 ring-1 ring-[#D9E8F7]">
+          <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/90 ring-1 ring-[#FED7AA]">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                readyToClaim ? 'bg-[#059669]' : 'bg-[#2563EB]'
+                readyToClaim ? 'bg-[#059669]' : 'bg-[#F97316]'
               }`}
               style={{ width: `${progressPct}%` }}
             />
