@@ -46,10 +46,31 @@ import {
   validateAndDecodeImageDataUrl,
   verifyPassword,
 } from '../src/shared/security.ts';
+import {
+  buildAdminSessionCookie,
+  buildClearAdminCookie,
+  buildEffectiveBinderPayEnv,
+  clampInt,
+  computeAdminSecretStatus,
+  extractAdminToken,
+  getEffectiveAdPostbackSecret,
+  isSafeHttpsUrlString,
+  resolveRuntimeSettings,
+  sanitizePackages,
+  VA_CHANNEL_OPTIONS,
+  type StoredAppSettings,
+} from '../src/shared/settings.ts';
 import type {
   AdRewardSessionStart,
   AdRewardStatus,
+  AdminAccountPublic,
+  AdminAuthStatus,
+  AdminInvoiceRecord,
+  AdminMemberRecord,
+  AdminOverviewStats,
+  AdminSettingsResponse,
   AppHealth,
+  AppRuntimeSettings,
   CoinTransaction,
   CoinTransactionType,
   FollowUpEntry,
@@ -110,6 +131,27 @@ export interface Env extends CloudflareAIEnv, BinderPayEnv {
   AD_REWARD_DIRECT_LINK?: string;
   AD_POSTBACK_SECRET?: string;
   AD_REWARD_WATCH_SECONDS?: string;
+  ADMIN_EMAIL?: string;
+  ADMIN_PASSWORD?: string;
+}
+
+interface AdminAccountRow {
+  id: string;
+  email: string;
+  name: string;
+  role: 'superadmin' | 'admin';
+  password_hash: string;
+  password_salt: string;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+}
+
+interface AdminSessionRow {
+  token_hash: string;
+  admin_id: string;
+  expires_at: string;
+  created_at: string;
 }
 
 interface StudentRow {
@@ -309,6 +351,30 @@ async function ensureSchema(db: D1Database): Promise<void> {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
     )`,
+    `CREATE TABLE IF NOT EXISTS admin_accounts (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'superadmin' CHECK (role IN ('superadmin', 'admin')),
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_login_at TEXT
+    )`,
+    `CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash TEXT PRIMARY KEY,
+      admin_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (admin_id) REFERENCES admin_accounts (id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin ON admin_sessions (admin_id)`,
+    `CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
   ];
 
   for (const sql of statements) {
@@ -334,18 +400,21 @@ async function ensureSchema(db: D1Database): Promise<void> {
     .run()
     .catch(() => {});
 
-  // Safely widen coin_transactions CHECK constraint to include 'ad_reward' on older D1 databases
+  // Safely widen coin_transactions CHECK constraint to include 'ad_reward' and 'admin_adjust'
   const txTableMeta = await db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'coin_transactions' LIMIT 1")
     .first<{ sql: string }>()
     .catch(() => null);
-  if (txTableMeta?.sql && !txTableMeta.sql.includes("'ad_reward'")) {
+  if (
+    txTableMeta?.sql &&
+    (!txTableMeta.sql.includes("'ad_reward'") || !txTableMeta.sql.includes("'admin_adjust'"))
+  ) {
     await db
       .prepare(
-        `CREATE TABLE IF NOT EXISTS coin_transactions_v2 (
+        `CREATE TABLE IF NOT EXISTS coin_transactions_v3 (
           id TEXT PRIMARY KEY,
           student_id TEXT NOT NULL,
-          type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund', 'ad_reward')),
+          type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund', 'ad_reward', 'admin_adjust')),
           amount INTEGER NOT NULL,
           balance_after INTEGER NOT NULL,
           description TEXT NOT NULL,
@@ -360,13 +429,13 @@ async function ensureSchema(db: D1Database): Promise<void> {
       .run();
     await db
       .prepare(
-        `INSERT INTO coin_transactions_v2 (id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at)
+        `INSERT INTO coin_transactions_v3 (id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at)
          SELECT id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at
          FROM coin_transactions`
       )
       .run();
     await db.prepare('DROP TABLE coin_transactions').run();
-    await db.prepare('ALTER TABLE coin_transactions_v2 RENAME TO coin_transactions').run();
+    await db.prepare('ALTER TABLE coin_transactions_v3 RENAME TO coin_transactions').run();
     await db
       .prepare('CREATE INDEX IF NOT EXISTS idx_coin_tx_student_created ON coin_transactions (student_id, created_at DESC)')
       .run();
@@ -417,28 +486,101 @@ function mapStudentRow(row: StudentRow): StudentProfile {
   };
 }
 
-function getAdWatchSeconds(env: Env): number {
-  const parsed = Number(env.AD_REWARD_WATCH_SECONDS);
-  if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 120) {
-    return Math.round(parsed);
-  }
-  return AD_REWARD_WATCH_SECONDS;
+async function loadStoredAppSettings(db: D1Database): Promise<StoredAppSettings> {
+  const row = await db
+    .prepare("SELECT value_json FROM app_settings WHERE key = 'runtime_config' LIMIT 1")
+    .first<{ value_json: string }>()
+    .catch(() => null);
+  if (!row?.value_json) return {};
+  return safeJsonParse<StoredAppSettings>(row.value_json, {});
 }
 
-function getSafeAdUrl(env: Env): string | null {
-  const raw = env.AD_REWARD_DIRECT_LINK?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'https:' ? parsed.toString() : null;
-  } catch {
+async function saveStoredAppSettings(db: D1Database, settings: StoredAppSettings): Promise<void> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO app_settings (key, value_json, updated_at)
+       VALUES ('runtime_config', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+    )
+    .bind(JSON.stringify(settings), now)
+    .run();
+}
+
+function mapAdminRow(row: AdminAccountRow, source: 'db' | 'env' = 'db'): AdminAccountPublic {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    source,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function normalizeEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const email = raw.trim().toLowerCase();
+  if (email.length < 5 || email.length > 120) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+async function getAuthenticatedAdmin(request: Request, env: Env): Promise<AdminAccountRow | null> {
+  const token = extractAdminToken({
+    authorization: request.headers.get('authorization'),
+    cookie: request.headers.get('cookie'),
+  });
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const nowIso = new Date().toISOString();
+  const sess = await env.DB.prepare(
+    'SELECT token_hash, admin_id, expires_at, created_at FROM admin_sessions WHERE token_hash = ? LIMIT 1'
+  )
+    .bind(tokenHash)
+    .first<AdminSessionRow>();
+  if (!sess) return null;
+  if (Date.parse(sess.expires_at) <= Date.now()) {
+    await env.DB.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').bind(tokenHash).run().catch(() => {});
     return null;
   }
+  const admin = await env.DB.prepare(
+    'SELECT id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at FROM admin_accounts WHERE id = ? LIMIT 1'
+  )
+    .bind(sess.admin_id)
+    .first<AdminAccountRow>();
+  if (!admin) return null;
+  void nowIso;
+  return admin;
+}
+
+async function createAdminSessionD1(
+  db: D1Database,
+  adminId: string
+): Promise<{ token: string; now: string }> {
+  const token = generateSessionToken();
+  const tokenHash = await sha256Hex(token);
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await db
+    .prepare('DELETE FROM admin_sessions WHERE expires_at <= ?')
+    .bind(now)
+    .run()
+    .catch(() => {});
+  await db
+    .prepare('INSERT INTO admin_sessions (token_hash, admin_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .bind(tokenHash, adminId, expiresAt, now)
+    .run();
+  await db
+    .prepare('UPDATE admin_accounts SET last_login_at = ?, updated_at = ? WHERE id = ?')
+    .bind(now, now, adminId)
+    .run();
+  return { token, now };
 }
 
 async function computeAdRewardStatus(
   db: D1Database,
-  env: Env,
+  runtime: AppRuntimeSettings,
   studentId: string
 ): Promise<AdRewardStatus> {
   const dayKey = getWibDayKey();
@@ -453,25 +595,25 @@ async function computeAdRewardStatus(
     .all<{ reward_coins: number; claimed_at: string | null }>();
 
   const claimedToday = results.reduce((sum, r) => sum + (r.reward_coins || 0), 0);
-  const remainingToday = Math.max(0, AD_REWARD_DAILY_CAP - claimedToday);
+  const remainingToday = Math.max(0, runtime.adRewardDailyCap - claimedToday);
   const lastClaimIso = results[0]?.claimed_at ?? null;
   let nextClaimAt: string | null = null;
   if (lastClaimIso) {
-    const nextMs = Date.parse(lastClaimIso) + AD_REWARD_COOLDOWN_SECONDS * 1000;
+    const nextMs = Date.parse(lastClaimIso) + runtime.adRewardCooldownSeconds * 1000;
     if (Number.isFinite(nextMs) && nextMs > Date.now()) {
       nextClaimAt = new Date(nextMs).toISOString();
     }
   }
 
   return {
-    rewardCoins: AD_REWARD_COINS,
-    dailyCap: AD_REWARD_DAILY_CAP,
+    rewardCoins: runtime.adRewardCoins,
+    dailyCap: runtime.adRewardDailyCap,
     claimedToday,
     remainingToday,
-    cooldownSeconds: AD_REWARD_COOLDOWN_SECONDS,
+    cooldownSeconds: runtime.adRewardCooldownSeconds,
     nextClaimAt,
-    watchSeconds: getAdWatchSeconds(env),
-    configured: Boolean(getSafeAdUrl(env)),
+    watchSeconds: runtime.adRewardWatchSeconds,
+    configured: Boolean(runtime.adRewardDirectLink),
   };
 }
 
@@ -701,12 +843,16 @@ export default {
 
       // GET /api/coins/packages
       if (pathname === '/api/coins/packages' && method === 'GET') {
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
         return jsonResponse({
-          packages: COIN_PACKAGES,
-          solveCost: SOLVE_COST_COINS,
+          appName: runtime.appName,
+          packages: runtime.packages,
+          solveCost: runtime.solveCostCoins,
           followUpCost: FOLLOWUP_COST_COINS,
-          welcomeBonus: WELCOME_BONUS_COINS,
-          paymentMode: getPaymentGatewayMode(env),
+          welcomeBonus: runtime.welcomeBonusCoins,
+          paymentMode: getPaymentGatewayMode(bpEnv),
         });
       }
 
@@ -716,6 +862,8 @@ export default {
         if (!student) {
           return jsonResponse({ error: 'Yuk kenalan & daftar dulu ya!' }, 401);
         }
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
         const { results } = await env.DB.prepare(
           `SELECT id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at
            FROM coin_transactions
@@ -732,7 +880,7 @@ export default {
           paidCoins: student.paidCoins,
           isAdFree: student.isAdFree,
           transactions: results.map(mapCoinTxRow),
-          paymentMode: getPaymentGatewayMode(env),
+          paymentMode: getPaymentGatewayMode(bpEnv),
         });
       }
 
@@ -746,7 +894,12 @@ export default {
         const packageId = sanitizeText(body.packageId, 40);
         const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
 
-        const pkg = findCoinPackage(packageId);
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+
+        const pkg =
+          runtime.packages.find((p) => p.id === packageId) || findCoinPackage(packageId);
         if (!pkg) {
           return jsonResponse({ error: 'Paket koin nggak ketemu. Pilih paket yang tersedia ya!' }, 400);
         }
@@ -757,14 +910,14 @@ export default {
         const orderId = randomId('ord');
         const partnerRef = `GL-${Date.now()}-${orderId.slice(-6).toUpperCase()}`;
         const now = new Date().toISOString();
-        const useBinderPay = isBinderPayConfigured(env);
+        const useBinderPay = isBinderPayConfigured(bpEnv);
 
         if (useBinderPay) {
           const callbackUrl =
-            env.BINDERPAY_CALLBACK_URL?.trim() || `${url.origin}/api/payments/binderpay/webhook`;
+            bpEnv.BINDERPAY_CALLBACK_URL?.trim() || `${url.origin}/api/payments/binderpay/webhook`;
           let gatewayRes;
           try {
-            gatewayRes = await createBinderPayPayment(env, {
+            gatewayRes = await createBinderPayPayment(bpEnv, {
               partnerRef,
               pkg,
               paymentMethod: paymentMethodRaw,
@@ -783,7 +936,7 @@ export default {
               502
             );
           }
-          const isSandboxEnv = (env.BINDERPAY_ENV || 'sandbox').toLowerCase() !== 'production';
+          const isSandboxEnv = (bpEnv.BINDERPAY_ENV || 'sandbox').toLowerCase() !== 'production';
 
           await env.DB.prepare(
             `INSERT INTO payment_orders (
@@ -896,11 +1049,13 @@ export default {
           return jsonResponse({ error: 'Pesanan pembayaran tidak ditemukan.' }, 404);
         }
 
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
         let currentCoins = student.coins;
         let settledTx: CoinTransaction | null = null;
-        if (row.status === 'pending' && row.provider === 'binderpay' && isBinderPayConfigured(env)) {
+        if (row.status === 'pending' && row.provider === 'binderpay' && isBinderPayConfigured(bpEnv)) {
           try {
-            const remoteStatus = await checkBinderPayStatus(env, {
+            const remoteStatus = await checkBinderPayStatus(bpEnv, {
               partnerRef: row.partner_ref,
               externalRef: row.external_ref,
               paymentMethod: row.payment_method,
@@ -952,8 +1107,10 @@ export default {
           return jsonResponse({ error: 'Pesanan pembayaran tidak ditemukan.' }, 404);
         }
         if (row.status === 'pending') {
-          if (row.provider === 'binderpay' && row.payment_method !== 'va' && isBinderPayConfigured(env)) {
-            await cancelBinderPayQris(env, {
+          const storedSettings = await loadStoredAppSettings(env.DB);
+          const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+          if (row.provider === 'binderpay' && row.payment_method !== 'va' && isBinderPayConfigured(bpEnv)) {
+            await cancelBinderPayQris(bpEnv, {
               partnerRef: row.partner_ref,
               contractId: row.external_ref,
               reason: 'Cancelled by student',
@@ -973,7 +1130,9 @@ export default {
 
       // POST /api/payments/binderpay/webhook (public endpoint verified strictly by RSA-SHA256 signature & ±5m timestamp)
       if (pathname === '/api/payments/binderpay/webhook' && method === 'POST') {
-        if (!isBinderPayWebhookConfigured(env)) {
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        if (!isBinderPayWebhookConfigured(bpEnv)) {
           return jsonResponse(
             { responseCode: '5030000', responseMessage: 'Public key webhook BinderPay belum dikonfigurasi.' },
             503
@@ -984,7 +1143,7 @@ export default {
           request.headers.get('x-signature') || request.headers.get('x-binderpay-signature');
         const timestamp = request.headers.get('x-timestamp');
         const partnerIdHeader = request.headers.get('x-partner-id');
-        const valid = await verifyBinderPayWebhookSignature(env, {
+        const valid = await verifyBinderPayWebhookSignature(bpEnv, {
           rawBody,
           signature,
           timestamp,
@@ -1034,7 +1193,10 @@ export default {
 
       // POST /api/coins/topup (sandbox-only fallback; blocked when BinderPay is live)
       if (pathname === '/api/coins/topup' && method === 'POST') {
-        if (isBinderPayConfigured(env)) {
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        if (isBinderPayConfigured(bpEnv)) {
           return jsonResponse(
             { error: 'Pembayaran langsung dinonaktifkan. Gunakan checkout BinderPay.' },
             403
@@ -1048,7 +1210,8 @@ export default {
         const packageId = sanitizeText(body.packageId, 40);
         const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
 
-        const pkg = findCoinPackage(packageId);
+        const pkg =
+          runtime.packages.find((p) => p.id === packageId) || findCoinPackage(packageId);
         if (!pkg) {
           return jsonResponse({ error: 'Paket koin nggak ketemu. Pilih paket yang tersedia ya!' }, 400);
         }
@@ -1090,7 +1253,9 @@ export default {
         if (!student) {
           return jsonResponse({ error: 'Yuk kenalan & daftar dulu ya!' }, 401);
         }
-        const status = await computeAdRewardStatus(env.DB, env, student.id);
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const status = await computeAdRewardStatus(env.DB, runtime, student.id);
         return jsonResponse({ status, coins: student.coins, freeCoins: student.freeCoins, paidCoins: student.paidCoins, isAdFree: student.isAdFree });
       }
 
@@ -1100,11 +1265,13 @@ export default {
         if (!student) {
           return jsonResponse({ error: 'Yuk kenalan & daftar dulu ya!' }, 401);
         }
-        const status = await computeAdRewardStatus(env.DB, env, student.id);
-        if (status.remainingToday < AD_REWARD_COINS) {
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const status = await computeAdRewardStatus(env.DB, runtime, student.id);
+        if (status.remainingToday < runtime.adRewardCoins) {
           return jsonResponse(
             {
-              error: `Kuota koin gratis hari ini sudah habis (${AD_REWARD_DAILY_CAP}/${AD_REWARD_DAILY_CAP} Koin). Balik lagi besok atau isi koin biar bebas iklan!`,
+              error: `Kuota koin gratis hari ini sudah habis (${runtime.adRewardDailyCap}/${runtime.adRewardDailyCap} Koin). Balik lagi besok atau isi koin biar bebas iklan!`,
               code: 'AD_DAILY_CAP',
               status,
             },
@@ -1133,13 +1300,13 @@ export default {
           `INSERT INTO ad_reward_sessions (id, student_id, status, reward_coins, day_key, started_at, expires_at)
            VALUES (?, ?, 'started', ?, ?, ?, ?)`
         )
-          .bind(sessionId, student.id, AD_REWARD_COINS, dayKey, startedAt, expiresAt)
+          .bind(sessionId, student.id, runtime.adRewardCoins, dayKey, startedAt, expiresAt)
           .run();
 
-        const adUrl = getSafeAdUrl(env);
+        const adUrl = runtime.adRewardDirectLink || null;
         const startPayload: AdRewardSessionStart = {
           sessionId,
-          rewardCoins: AD_REWARD_COINS,
+          rewardCoins: runtime.adRewardCoins,
           watchSeconds: status.watchSeconds,
           expiresAt,
           adUrl,
@@ -1180,7 +1347,9 @@ export default {
           return jsonResponse({ error: 'Sesi iklan sudah kedaluwarsa. Coba lagi ya!' }, 400);
         }
 
-        const watchSeconds = getAdWatchSeconds(env);
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const watchSeconds = runtime.adRewardWatchSeconds;
         const elapsedMs = nowMs - Date.parse(session.started_at);
         if (elapsedMs < (watchSeconds - 1) * 1000) {
           return jsonResponse(
@@ -1189,7 +1358,7 @@ export default {
           );
         }
 
-        const statusBefore = await computeAdRewardStatus(env.DB, env, student.id);
+        const statusBefore = await computeAdRewardStatus(env.DB, runtime, student.id);
         if (statusBefore.remainingToday < session.reward_coins) {
           return jsonResponse(
             { error: 'Kuota koin gratis hari ini sudah habis. Balik lagi besok ya!', status: statusBefore },
@@ -1234,11 +1403,11 @@ export default {
           amount: session.reward_coins,
           balanceAfter: newBalance,
           description: `Koin gratis dari nonton iklan (+${session.reward_coins} Koin)`,
-          isSandbox: !getSafeAdUrl(env),
+          isSandbox: !runtime.adRewardDirectLink,
           createdAt: nowIso,
         });
 
-        const nextStatus = await computeAdRewardStatus(env.DB, env, student.id);
+        const nextStatus = await computeAdRewardStatus(env.DB, runtime, student.id);
         return jsonResponse({
           coins: newBalance,
           freeCoins: updatedRow?.free_coins ?? (student.freeCoins ?? 0) + session.reward_coins,
@@ -1251,7 +1420,9 @@ export default {
 
       // POST /api/ads/postback (optional S2S callback for ad networks, verified with AD_POSTBACK_SECRET)
       if (pathname === '/api/ads/postback' && method === 'POST') {
-        const expectedSecret = env.AD_POSTBACK_SECRET?.trim();
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const expectedSecret = getEffectiveAdPostbackSecret(env, storedSettings);
         if (!expectedSecret) {
           return jsonResponse({ error: 'Ad postback belum dikonfigurasi.' }, 503);
         }
@@ -1274,8 +1445,8 @@ export default {
           return jsonResponse({ error: 'studentId dan transactionId wajib diisi.' }, 400);
         }
 
-        const statusBefore = await computeAdRewardStatus(env.DB, env, studentId);
-        if (statusBefore.remainingToday < AD_REWARD_COINS) {
+        const statusBefore = await computeAdRewardStatus(env.DB, runtime, studentId);
+        if (statusBefore.remainingToday < runtime.adRewardCoins) {
           return jsonResponse({ ok: true, skipped: 'daily_cap' }, 200);
         }
 
@@ -1288,7 +1459,7 @@ export default {
           .bind(
             randomId('adp'),
             studentId,
-            AD_REWARD_COINS,
+            runtime.adRewardCoins,
             dayKey,
             providerTxId,
             nowIso,
@@ -1305,7 +1476,7 @@ export default {
         await env.DB.prepare(
           'UPDATE students SET coins = coins + ?, free_coins = free_coins + ?, updated_at = ? WHERE id = ?'
         )
-          .bind(AD_REWARD_COINS, AD_REWARD_COINS, nowIso, studentId)
+          .bind(runtime.adRewardCoins, runtime.adRewardCoins, nowIso, studentId)
           .run();
 
         const updatedRow = await env.DB.prepare('SELECT coins FROM students WHERE id = ? LIMIT 1')
@@ -1316,9 +1487,9 @@ export default {
           await insertCoinTx(env.DB, {
             studentId,
             type: 'ad_reward',
-            amount: AD_REWARD_COINS,
+            amount: runtime.adRewardCoins,
             balanceAfter: updatedRow.coins,
-            description: `Koin gratis dari nonton iklan (+${AD_REWARD_COINS} Koin)`,
+            description: `Koin gratis dari nonton iklan (+${runtime.adRewardCoins} Koin)`,
             isSandbox: false,
             createdAt: nowIso,
           });
@@ -1366,6 +1537,8 @@ export default {
           );
         }
 
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const welcomeBonus = resolveRuntimeSettings(env, storedSettings).welcomeBonusCoins;
         const curriculum = resolveCurriculum(gradeRaw);
         const id = randomId('std');
         const token = generateSessionToken();
@@ -1390,8 +1563,8 @@ export default {
               curriculum.gradeLabel,
               curriculum.smkMajor,
               JSON.stringify(curriculum.subjects),
-              WELCOME_BONUS_COINS,
-              WELCOME_BONUS_COINS,
+              welcomeBonus,
+              welcomeBonus,
               tokenHash,
               now,
               now
@@ -1407,14 +1580,16 @@ export default {
           );
         }
 
-        await insertCoinTx(env.DB, {
-          studentId: id,
-          type: 'welcome_bonus',
-          amount: WELCOME_BONUS_COINS,
-          balanceAfter: WELCOME_BONUS_COINS,
-          description: `Bonus kenalan pertama (+${WELCOME_BONUS_COINS} Koin Gratis!)`,
-          createdAt: now,
-        });
+        if (welcomeBonus > 0) {
+          await insertCoinTx(env.DB, {
+            studentId: id,
+            type: 'welcome_bonus',
+            amount: welcomeBonus,
+            balanceAfter: welcomeBonus,
+            description: `Bonus kenalan pertama (+${welcomeBonus} Koin Gratis!)`,
+            createdAt: now,
+          });
+        }
 
         const student: StudentProfile = {
           id,
@@ -1426,8 +1601,8 @@ export default {
           gradeLabel: curriculum.gradeLabel,
           smkMajor: curriculum.smkMajor,
           subjects: curriculum.subjects,
-          coins: WELCOME_BONUS_COINS,
-          freeCoins: WELCOME_BONUS_COINS,
+          coins: welcomeBonus,
+          freeCoins: welcomeBonus,
           paidCoins: 0,
           isAdFree: false,
           createdAt: now,
@@ -1656,6 +1831,9 @@ export default {
           return jsonResponse({ error: 'Foto soal, upload gambar, atau ketik soalnya dulu ya!' }, 400);
         }
 
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const solveCost = resolveRuntimeSettings(env, storedSettings).solveCostCoins;
+
         // Atomic balance check & deduction: spend free_coins FIRST, then paid_coins
         const deductNow = new Date().toISOString();
         const deductResult = await env.DB.prepare(
@@ -1666,16 +1844,16 @@ export default {
                updated_at = ?
            WHERE id = ? AND coins >= ?`
         )
-          .bind(SOLVE_COST_COINS, SOLVE_COST_COINS, SOLVE_COST_COINS, deductNow, student.id, SOLVE_COST_COINS)
+          .bind(solveCost, solveCost, solveCost, deductNow, student.id, solveCost)
           .run();
 
         const deducted = (deductResult.meta?.changes ?? 0) > 0;
         if (!deducted) {
           return jsonResponse(
             {
-              error: `Koin kamu tinggal ${student.coins} nih (butuh ${SOLVE_COST_COINS} Koin). Yuk isi koin atau ambil koin gratis dulu!`,
+              error: `Koin kamu tinggal ${student.coins} nih (butuh ${solveCost} Koin). Yuk isi koin atau ambil koin gratis dulu!`,
               code: 'INSUFFICIENT_COINS',
-              requiredCoins: SOLVE_COST_COINS,
+              requiredCoins: solveCost,
               currentCoins: student.coins,
             },
             402
@@ -1685,23 +1863,23 @@ export default {
         const afterDeductRow = await env.DB.prepare('SELECT coins FROM students WHERE id = ? LIMIT 1')
           .bind(student.id)
           .first<{ coins: number }>();
-        const remainingCoins = afterDeductRow?.coins ?? Math.max(0, student.coins - SOLVE_COST_COINS);
+        const remainingCoins = afterDeductRow?.coins ?? Math.max(0, student.coins - solveCost);
 
         const refundCoins = async (reason: string) => {
           const refundTime = new Date().toISOString();
           await env.DB.prepare(
             'UPDATE students SET coins = coins + ?, free_coins = free_coins + ?, updated_at = ? WHERE id = ?'
           )
-            .bind(SOLVE_COST_COINS, SOLVE_COST_COINS, refundTime, student.id)
+            .bind(solveCost, solveCost, refundTime, student.id)
             .run();
           const row = await env.DB.prepare('SELECT coins FROM students WHERE id = ? LIMIT 1')
             .bind(student.id)
             .first<{ coins: number }>();
-          const restored = row?.coins ?? remainingCoins + SOLVE_COST_COINS;
+          const restored = row?.coins ?? remainingCoins + solveCost;
           await insertCoinTx(env.DB, {
             studentId: student.id,
             type: 'refund',
-            amount: SOLVE_COST_COINS,
+            amount: solveCost,
             balanceAfter: restored,
             description: reason,
             createdAt: refundTime,
@@ -1747,9 +1925,9 @@ export default {
         await insertCoinTx(env.DB, {
           studentId: student.id,
           type: 'solve_spend',
-          amount: -SOLVE_COST_COINS,
+          amount: -solveCost,
           balanceAfter: remainingCoins,
-          description: `Kerjain soal ${subject} (-${SOLVE_COST_COINS} Koin)`,
+          description: `Kerjain soal ${subject} (-${solveCost} Koin)`,
           createdAt: deductNow,
         });
 
@@ -1768,7 +1946,7 @@ export default {
             questionText,
             imageKey,
             imageMime,
-            SOLVE_COST_COINS,
+            solveCost,
             now,
             now
           )
@@ -1787,7 +1965,7 @@ export default {
           answer: null,
           followUps: [],
           modelUsed: null,
-          coinsSpent: SOLVE_COST_COINS,
+          coinsSpent: solveCost,
           isDemo: false,
           errorMessage: null,
           createdAt: now,
@@ -2006,6 +2184,827 @@ export default {
             .run();
           return jsonResponse({ ok: true });
         }
+      }
+
+      // =========================================================================
+      // ADMIN PANEL API ROUTES (RBAC: Admin Session Token + HttpOnly Cookie)
+      // =========================================================================
+
+      // GET /api/admin/auth/status
+      if (pathname === '/api/admin/auth/status' && method === 'GET') {
+        const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM admin_accounts').first<{ cnt: number }>();
+        const hasDbAdmin = (countRow?.cnt ?? 0) > 0;
+        const envOverrideActive = Boolean(env.ADMIN_PASSWORD?.trim());
+        const admin = await getAuthenticatedAdmin(request, env);
+        const payload: AdminAuthStatus = {
+          authenticated: Boolean(admin),
+          needsSetup: !hasDbAdmin && !envOverrideActive,
+          envOverrideActive,
+          admin: admin ? mapAdminRow(admin) : null,
+        };
+        return jsonResponse(payload);
+      }
+
+      // POST /api/admin/auth/setup (first-run claim; locks permanently once any admin exists)
+      if (pathname === '/api/admin/auth/setup' && method === 'POST') {
+        const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM admin_accounts').first<{ cnt: number }>();
+        if ((countRow?.cnt ?? 0) > 0) {
+          return jsonResponse({ error: 'Akun admin sudah terdaftar. Silakan masuk dengan akun yang ada.' }, 409);
+        }
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const name = sanitizeText(body.name, 60);
+        const email = normalizeEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (name.length < 2) {
+          return jsonResponse({ error: 'Nama admin minimal 2 karakter.' }, 400);
+        }
+        if (!email) {
+          return jsonResponse({ error: 'Format email admin tidak valid.' }, 400);
+        }
+        if (password.length < 8 || password.length > 128) {
+          return jsonResponse({ error: 'Kata sandi admin minimal 8 karakter.' }, 400);
+        }
+
+        const { hash, salt } = await hashPassword(password);
+        const id = randomId('adm');
+        const now = new Date().toISOString();
+
+        const recheck = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM admin_accounts').first<{ cnt: number }>();
+        if ((recheck?.cnt ?? 0) > 0) {
+          return jsonResponse({ error: 'Akun admin sudah terdaftar.' }, 409);
+        }
+
+        await env.DB.prepare(
+          `INSERT INTO admin_accounts (id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at)
+           VALUES (?, ?, ?, 'superadmin', ?, ?, ?, ?, ?)`
+        )
+          .bind(id, email, name, hash, salt, now, now, now)
+          .run();
+
+        const { token } = await createAdminSessionD1(env.DB, id);
+        const created: AdminAccountPublic = {
+          id,
+          email,
+          name,
+          source: 'db',
+          createdAt: now,
+          updatedAt: now,
+        };
+        return jsonResponse({ admin: created, adminToken: token }, 201, {
+          'Set-Cookie': buildAdminSessionCookie(token, isHttpsRequest(request)),
+        });
+      }
+
+      // POST /api/admin/auth/login
+      if (pathname === '/api/admin/auth/login' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const email = normalizeEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!email || !password) {
+          return jsonResponse({ error: 'Masukkan email dan kata sandi admin.' }, 400);
+        }
+
+        let admin = await env.DB.prepare(
+          'SELECT id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at FROM admin_accounts WHERE email = ? LIMIT 1'
+        )
+          .bind(email)
+          .first<AdminAccountRow>();
+
+        let valid = false;
+        let usedEnv = false;
+        if (admin) {
+          valid = await verifyPassword(password, admin.password_hash, admin.password_salt);
+        }
+
+        if (!valid && env.ADMIN_PASSWORD?.trim()) {
+          const envEmail = normalizeEmail(env.ADMIN_EMAIL || 'admin@prpintar.id') || 'admin@prpintar.id';
+          const enc = new TextEncoder();
+          const emailMatch = email === envEmail;
+          const passMatch = timingSafeEqualBytes(
+            enc.encode(password),
+            enc.encode(env.ADMIN_PASSWORD.trim())
+          );
+          if (emailMatch && passMatch) {
+            const { hash, salt } = await hashPassword(password);
+            const now = new Date().toISOString();
+            if (!admin) {
+              const id = randomId('adm');
+              await env.DB.prepare(
+                `INSERT INTO admin_accounts (id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at)
+                 VALUES (?, ?, 'Super Admin', 'superadmin', ?, ?, ?, ?, ?)`
+              )
+                .bind(id, envEmail, hash, salt, now, now, now)
+                .run();
+              admin = {
+                id,
+                email: envEmail,
+                name: 'Super Admin',
+                role: 'superadmin',
+                password_hash: hash,
+                password_salt: salt,
+                created_at: now,
+                updated_at: now,
+                last_login_at: now,
+              };
+            } else {
+              await env.DB.prepare(
+                'UPDATE admin_accounts SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?'
+              )
+                .bind(hash, salt, now, admin.id)
+                .run();
+            }
+            valid = true;
+            usedEnv = true;
+          }
+        }
+
+        if (!admin || !valid) {
+          return jsonResponse({ error: 'Email atau kata sandi admin salah.' }, 401);
+        }
+
+        const { token, now } = await createAdminSessionD1(env.DB, admin.id);
+        return jsonResponse(
+          {
+            admin: mapAdminRow({ ...admin, updated_at: now }, usedEnv ? 'env' : 'db'),
+            adminToken: token,
+          },
+          200,
+          {
+            'Set-Cookie': buildAdminSessionCookie(token, isHttpsRequest(request)),
+          }
+        );
+      }
+
+      // POST /api/admin/auth/logout
+      if (pathname === '/api/admin/auth/logout' && method === 'POST') {
+        const token = extractAdminToken({
+          authorization: request.headers.get('authorization'),
+          cookie: request.headers.get('cookie'),
+        });
+        if (token) {
+          const tokenHash = await sha256Hex(token);
+          await env.DB.prepare('DELETE FROM admin_sessions WHERE token_hash = ?')
+            .bind(tokenHash)
+            .run()
+            .catch(() => {});
+        }
+        return jsonResponse({ ok: true }, 200, {
+          'Set-Cookie': buildClearAdminCookie(isHttpsRequest(request)),
+        });
+      }
+
+      // POST /api/admin/auth/password
+      if (pathname === '/api/admin/auth/password' && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+        const nextName = sanitizeText(body.name ?? admin.name, 60);
+        const nextEmail = body.email !== undefined ? normalizeEmail(body.email) : admin.email;
+
+        if (!nextEmail) {
+          return jsonResponse({ error: 'Format email tidak valid.' }, 400);
+        }
+        if (nextName.length < 2) {
+          return jsonResponse({ error: 'Nama minimal 2 karakter.' }, 400);
+        }
+
+        const okCurrent = await verifyPassword(currentPassword, admin.password_hash, admin.password_salt);
+        if (!okCurrent) {
+          return jsonResponse({ error: 'Kata sandi saat ini tidak cocok.' }, 400);
+        }
+
+        let passwordHash = admin.password_hash;
+        let passwordSalt = admin.password_salt;
+        if (newPassword) {
+          if (newPassword.length < 8 || newPassword.length > 128) {
+            return jsonResponse({ error: 'Kata sandi baru minimal 8 karakter.' }, 400);
+          }
+          const hashed = await hashPassword(newPassword);
+          passwordHash = hashed.hash;
+          passwordSalt = hashed.salt;
+        }
+
+        const now = new Date().toISOString();
+        try {
+          await env.DB.prepare(
+            `UPDATE admin_accounts
+             SET name = ?, email = ?, password_hash = ?, password_salt = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(nextName, nextEmail, passwordHash, passwordSalt, now, admin.id)
+            .run();
+        } catch {
+          return jsonResponse({ error: 'Email sudah digunakan oleh admin lain.' }, 409);
+        }
+
+        return jsonResponse({
+          admin: mapAdminRow({ ...admin, name: nextName, email: nextEmail, updated_at: now }),
+        });
+      }
+
+      // GET /api/admin/overview
+      if (pathname === '/api/admin/overview' && method === 'GET') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+
+        const todayWib = getWibDayKey();
+        const studentAgg = await env.DB.prepare(
+          `SELECT COUNT(*) AS totalMembers,
+                  COALESCE(SUM(coins), 0) AS totalCoinsInCirculation,
+                  COALESCE(SUM(paid_coins), 0) AS totalPaidCoins,
+                  COALESCE(SUM(free_coins), 0) AS totalFreeCoins
+           FROM students`
+        ).first<{
+          totalMembers: number;
+          totalCoinsInCirculation: number;
+          totalPaidCoins: number;
+          totalFreeCoins: number;
+        }>();
+
+        const newTodayRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM students WHERE substr(created_at, 1, 10) = ?'
+        )
+          .bind(todayWib)
+          .first<{ cnt: number }>();
+
+        const invoiceAgg = await env.DB.prepare(
+          `SELECT COUNT(*) AS totalInvoices,
+                  SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS paidInvoices,
+                  SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pendingInvoices,
+                  SUM(CASE WHEN status IN ('expired', 'failed') THEN 1 ELSE 0 END) AS expiredOrFailedInvoices,
+                  COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_idr ELSE 0 END), 0) AS totalRevenueIdr,
+                  COALESCE(SUM(CASE WHEN status = 'paid' AND substr(COALESCE(paid_at, created_at), 1, 10) = ? THEN amount_idr ELSE 0 END), 0) AS revenueTodayIdr
+           FROM payment_orders`
+        )
+          .bind(todayWib)
+          .first<{
+            totalInvoices: number;
+            paidInvoices: number;
+            pendingInvoices: number;
+            expiredOrFailedInvoices: number;
+            totalRevenueIdr: number;
+            revenueTodayIdr: number;
+          }>();
+
+        const hwAgg = await env.DB.prepare(
+          `SELECT COUNT(*) AS totalHomeworkSolved FROM homework_sessions WHERE status = 'done'`
+        ).first<{ totalHomeworkSolved: number }>();
+
+        const adAgg = await env.DB.prepare(
+          `SELECT COUNT(*) AS cnt FROM ad_reward_sessions WHERE day_key = ? AND status = 'claimed'`
+        )
+          .bind(todayWib)
+          .first<{ cnt: number }>();
+
+        const stats: AdminOverviewStats = {
+          totalMembers: studentAgg?.totalMembers ?? 0,
+          newMembersToday: newTodayRow?.cnt ?? 0,
+          totalRevenueIdr: invoiceAgg?.totalRevenueIdr ?? 0,
+          revenueTodayIdr: invoiceAgg?.revenueTodayIdr ?? 0,
+          totalInvoices: invoiceAgg?.totalInvoices ?? 0,
+          paidInvoices: invoiceAgg?.paidInvoices ?? 0,
+          pendingInvoices: invoiceAgg?.pendingInvoices ?? 0,
+          expiredOrFailedInvoices: invoiceAgg?.expiredOrFailedInvoices ?? 0,
+          totalHomeworkSolved: hwAgg?.totalHomeworkSolved ?? 0,
+          totalCoinsInCirculation: studentAgg?.totalCoinsInCirculation ?? 0,
+          totalPaidCoins: studentAgg?.totalPaidCoins ?? 0,
+          totalFreeCoins: studentAgg?.totalFreeCoins ?? 0,
+          adClaimsToday: adAgg?.cnt ?? 0,
+        };
+
+        const { results: recentInvoiceRows } = await env.DB.prepare(
+          `SELECT p.*, s.name AS student_name, s.whatsapp AS student_whatsapp, s.grade_label AS student_grade
+           FROM payment_orders p
+           LEFT JOIN students s ON s.id = p.student_id
+           ORDER BY p.created_at DESC
+           LIMIT 6`
+        ).all<
+          PaymentOrderRow & {
+            student_name: string | null;
+            student_whatsapp: string | null;
+            student_grade: string | null;
+          }
+        >();
+
+        const recentInvoices: AdminInvoiceRecord[] = recentInvoiceRows.map((row) => ({
+          ...mapPaymentOrderRow(row),
+          studentName: row.student_name || 'Member Dihapus',
+          studentWhatsApp: row.student_whatsapp || null,
+          studentGradeLabel: row.student_grade || '-',
+        }));
+
+        const { results: recentMemberRows } = await env.DB.prepare(
+          `SELECT s.id, s.name, s.whatsapp, s.grade_label, s.stage, s.fase, s.coins, s.free_coins, s.paid_coins, s.created_at, s.updated_at,
+                  (SELECT COUNT(*) FROM homework_sessions h WHERE h.student_id = s.id) AS homework_count,
+                  (SELECT COUNT(*) FROM payment_orders p WHERE p.student_id = s.id AND p.status = 'paid') AS paid_orders_count,
+                  (SELECT COALESCE(SUM(amount_idr), 0) FROM payment_orders p WHERE p.student_id = s.id AND p.status = 'paid') AS total_spent_idr
+           FROM students s
+           ORDER BY s.created_at DESC
+           LIMIT 6`
+        ).all<{
+          id: string;
+          name: string;
+          whatsapp: string | null;
+          grade_label: string;
+          stage: 'SD' | 'SMP' | 'SMA' | 'SMK';
+          fase: string;
+          coins: number;
+          free_coins: number;
+          paid_coins: number;
+          created_at: string;
+          updated_at: string;
+          homework_count: number;
+          paid_orders_count: number;
+          total_spent_idr: number;
+        }>();
+
+        const recentMembers: AdminMemberRecord[] = recentMemberRows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          whatsapp: r.whatsapp || null,
+          gradeLabel: r.grade_label,
+          stage: r.stage,
+          fase: r.fase,
+          coins: r.coins,
+          freeCoins: r.free_coins ?? 0,
+          paidCoins: r.paid_coins ?? 0,
+          isAdFree: (r.paid_coins ?? 0) > 0,
+          homeworkCount: r.homework_count ?? 0,
+          paidOrderCount: r.paid_orders_count ?? 0,
+          totalSpentIdr: r.total_spent_idr ?? 0,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }));
+
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        return jsonResponse({
+          stats,
+          recentInvoices,
+          recentMembers,
+          paymentMode: getPaymentGatewayMode(bpEnv),
+          aiMode: getCloudflareAIMode(env),
+        });
+      }
+
+      // GET /api/admin/members
+      if (pathname === '/api/admin/members' && method === 'GET') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+
+        const q = sanitizeText(url.searchParams.get('q'), 80).toLowerCase();
+        const stage = sanitizeText(url.searchParams.get('stage'), 10).toUpperCase();
+
+        const whereParts: string[] = [];
+        const binds: unknown[] = [];
+        if (stage && ['SD', 'SMP', 'SMA', 'SMK'].includes(stage)) {
+          whereParts.push('s.stage = ?');
+          binds.push(stage);
+        }
+        if (q) {
+          whereParts.push('(LOWER(s.name) LIKE ? OR LOWER(COALESCE(s.whatsapp, \'\')) LIKE ? OR LOWER(s.grade_label) LIKE ?)');
+          const like = `%${q}%`;
+          binds.push(like, like, like);
+        }
+        const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
+
+        const { results } = await env.DB.prepare(
+          `SELECT s.id, s.name, s.whatsapp, s.grade_label, s.stage, s.fase, s.coins, s.free_coins, s.paid_coins, s.created_at, s.updated_at,
+                  (SELECT COUNT(*) FROM homework_sessions h WHERE h.student_id = s.id) AS homework_count,
+                  (SELECT COUNT(*) FROM payment_orders p WHERE p.student_id = s.id AND p.status = 'paid') AS paid_orders_count,
+                  (SELECT COALESCE(SUM(amount_idr), 0) FROM payment_orders p WHERE p.student_id = s.id AND p.status = 'paid') AS total_spent_idr
+           FROM students s
+           ${whereSql}
+           ORDER BY s.created_at DESC
+           LIMIT 200`
+        )
+          .bind(...binds)
+          .all<{
+            id: string;
+            name: string;
+            whatsapp: string | null;
+            grade_label: string;
+            stage: 'SD' | 'SMP' | 'SMA' | 'SMK';
+            fase: string;
+            coins: number;
+            free_coins: number;
+            paid_coins: number;
+            created_at: string;
+            updated_at: string;
+            homework_count: number;
+            paid_orders_count: number;
+            total_spent_idr: number;
+          }>();
+
+        const items: AdminMemberRecord[] = results.map((r) => ({
+          id: r.id,
+          name: r.name,
+          whatsapp: r.whatsapp || null,
+          gradeLabel: r.grade_label,
+          stage: r.stage,
+          fase: r.fase,
+          coins: r.coins,
+          freeCoins: r.free_coins ?? 0,
+          paidCoins: r.paid_coins ?? 0,
+          isAdFree: (r.paid_coins ?? 0) > 0,
+          homeworkCount: r.homework_count ?? 0,
+          paidOrderCount: r.paid_orders_count ?? 0,
+          totalSpentIdr: r.total_spent_idr ?? 0,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }));
+
+        return jsonResponse({ items, total: items.length });
+      }
+
+      // GET /api/admin/members/:id
+      const adminMemberMatch = pathname.match(/^\/api\/admin\/members\/([^/]+)$/);
+      if (adminMemberMatch && method === 'GET') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const memberId = decodeURIComponent(adminMemberMatch[1]);
+        const studentRow = await env.DB.prepare(
+          'SELECT id, name, whatsapp, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, free_coins, paid_coins, created_at, updated_at FROM students WHERE id = ? LIMIT 1'
+        )
+          .bind(memberId)
+          .first<StudentRow>();
+        if (!studentRow) return jsonResponse({ error: 'Member tidak ditemukan.' }, 404);
+
+        const { results: txRows } = await env.DB.prepare(
+          'SELECT id, student_id, type, amount, balance_after, description, package_id, payment_method, price_idr, is_sandbox, created_at FROM coin_transactions WHERE student_id = ? ORDER BY created_at DESC LIMIT 40'
+        )
+          .bind(memberId)
+          .all<CoinTxRow>();
+
+        const { results: orderRows } = await env.DB.prepare(
+          'SELECT * FROM payment_orders WHERE student_id = ? ORDER BY created_at DESC LIMIT 30'
+        )
+          .bind(memberId)
+          .all<PaymentOrderRow>();
+
+        const hwCountRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM homework_sessions WHERE student_id = ?'
+        )
+          .bind(memberId)
+          .first<{ cnt: number }>();
+
+        return jsonResponse({
+          member: mapStudentRow(studentRow),
+          homeworkCount: hwCountRow?.cnt ?? 0,
+          transactions: txRows.map(mapCoinTxRow),
+          invoices: orderRows.map(mapPaymentOrderRow),
+        });
+      }
+
+      // POST /api/admin/members/:id/coins
+      const adminMemberCoinsMatch = pathname.match(/^\/api\/admin\/members\/([^/]+)\/coins$/);
+      if (adminMemberCoinsMatch && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const memberId = decodeURIComponent(adminMemberCoinsMatch[1]);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const delta = Math.round(Number(body.delta));
+        const bucket = body.bucket === 'paid' ? 'paid' : 'free';
+        const note = sanitizeText(body.note, 140) || 'Penyesuaian oleh Admin';
+
+        if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 50_000) {
+          return jsonResponse({ error: 'Jumlah penyesuaian koin harus antara -50.000 s/d +50.000 (tidak boleh 0).' }, 400);
+        }
+
+        const studentRow = await env.DB.prepare(
+          'SELECT id, name, whatsapp, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, free_coins, paid_coins, created_at, updated_at FROM students WHERE id = ? LIMIT 1'
+        )
+          .bind(memberId)
+          .first<StudentRow>();
+        if (!studentRow) return jsonResponse({ error: 'Member tidak ditemukan.' }, 404);
+
+        const curPaid = Math.max(0, studentRow.paid_coins ?? 0);
+        const curFree = Math.max(0, studentRow.free_coins ?? Math.max(0, studentRow.coins - curPaid));
+        let nextPaid = curPaid;
+        let nextFree = curFree;
+        if (bucket === 'paid') {
+          nextPaid = Math.max(0, curPaid + delta);
+        } else {
+          nextFree = Math.max(0, curFree + delta);
+        }
+        const nextTotal = nextPaid + nextFree;
+        const actualDelta = nextTotal - studentRow.coins;
+        const now = new Date().toISOString();
+
+        await env.DB.prepare(
+          'UPDATE students SET coins = ?, free_coins = ?, paid_coins = ?, updated_at = ? WHERE id = ?'
+        )
+          .bind(nextTotal, nextFree, nextPaid, now, memberId)
+          .run();
+
+        const tx = await insertCoinTx(env.DB, {
+          studentId: memberId,
+          type: 'admin_adjust',
+          amount: actualDelta,
+          balanceAfter: nextTotal,
+          description: `[Admin ${bucket === 'paid' ? 'Koin Beli' : 'Koin Gratis'}] ${note} (${actualDelta >= 0 ? '+' : ''}${actualDelta} Koin)`,
+          createdAt: now,
+        });
+
+        return jsonResponse({
+          member: mapStudentRow({
+            ...studentRow,
+            coins: nextTotal,
+            free_coins: nextFree,
+            paid_coins: nextPaid,
+            updated_at: now,
+          }),
+          transaction: tx,
+        });
+      }
+
+      // POST /api/admin/members/:id/password
+      const adminMemberPwMatch = pathname.match(/^\/api\/admin\/members\/([^/]+)\/password$/);
+      if (adminMemberPwMatch && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const memberId = decodeURIComponent(adminMemberPwMatch[1]);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+        if (newPassword.length < 6 || newPassword.length > 100) {
+          return jsonResponse({ error: 'Kata sandi baru minimal 6 karakter.' }, 400);
+        }
+        const existing = await env.DB.prepare('SELECT id FROM students WHERE id = ? LIMIT 1')
+          .bind(memberId)
+          .first<{ id: string }>();
+        if (!existing) return jsonResponse({ error: 'Member tidak ditemukan.' }, 404);
+
+        const { hash, salt } = await hashPassword(newPassword);
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          'UPDATE students SET password_hash = ?, password_salt = ?, session_token_hash = NULL, updated_at = ? WHERE id = ?'
+        )
+          .bind(hash, salt, now, memberId)
+          .run();
+
+        return jsonResponse({ ok: true });
+      }
+
+      // GET /api/admin/invoices
+      if (pathname === '/api/admin/invoices' && method === 'GET') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+
+        const statusFilter = sanitizeText(url.searchParams.get('status'), 20).toLowerCase();
+        const q = sanitizeText(url.searchParams.get('q'), 80).toLowerCase();
+
+        const whereParts: string[] = [];
+        const binds: unknown[] = [];
+        if (statusFilter && ['pending', 'paid', 'expired', 'failed'].includes(statusFilter)) {
+          whereParts.push('p.status = ?');
+          binds.push(statusFilter);
+        }
+        if (q) {
+          whereParts.push(
+            "(LOWER(p.partner_ref) LIKE ? OR LOWER(COALESCE(p.external_ref, '')) LIKE ? OR LOWER(p.package_name) LIKE ? OR LOWER(COALESCE(s.name, '')) LIKE ? OR LOWER(COALESCE(s.whatsapp, '')) LIKE ?)"
+          );
+          const like = `%${q}%`;
+          binds.push(like, like, like, like, like);
+        }
+        const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
+
+        const { results } = await env.DB.prepare(
+          `SELECT p.*, s.name AS student_name, s.whatsapp AS student_whatsapp, s.grade_label AS student_grade
+           FROM payment_orders p
+           LEFT JOIN students s ON s.id = p.student_id
+           ${whereSql}
+           ORDER BY p.created_at DESC
+           LIMIT 250`
+        )
+          .bind(...binds)
+          .all<
+            PaymentOrderRow & {
+              student_name: string | null;
+              student_whatsapp: string | null;
+              student_grade: string | null;
+            }
+          >();
+
+        const items: AdminInvoiceRecord[] = results.map((row) => ({
+          ...mapPaymentOrderRow(row),
+          studentName: row.student_name || 'Member Dihapus',
+          studentWhatsApp: row.student_whatsapp || null,
+          studentGradeLabel: row.student_grade || '-',
+        }));
+
+        return jsonResponse({ items, total: items.length });
+      }
+
+      // POST /api/admin/invoices/:id/sync
+      const adminInvoiceSyncMatch = pathname.match(/^\/api\/admin\/invoices\/([^/]+)\/sync$/);
+      if (adminInvoiceSyncMatch && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const orderId = decodeURIComponent(adminInvoiceSyncMatch[1]);
+        const row = await env.DB.prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1')
+          .bind(orderId)
+          .first<PaymentOrderRow>();
+        if (!row) return jsonResponse({ error: 'Invoice tidak ditemukan.' }, 404);
+
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        if (row.provider !== 'binderpay' || !isBinderPayConfigured(bpEnv)) {
+          return jsonResponse(
+            { error: 'Invoice ini tidak menggunakan BinderPay atau kredensial BinderPay belum aktif.' },
+            400
+          );
+        }
+
+        const remoteStatus = await checkBinderPayStatus(bpEnv, {
+          partnerRef: row.partner_ref,
+          externalRef: row.external_ref,
+          paymentMethod: row.payment_method,
+          vaNumber: row.va_number,
+          vaBank: row.va_bank,
+        });
+
+        let credited = false;
+        if (remoteStatus === 'paid' && row.status !== 'paid') {
+          const settled = await settleOrderAsPaid(env.DB, row);
+          credited = settled.settled;
+          row.status = 'paid';
+          row.paid_at = new Date().toISOString();
+        } else if ((remoteStatus === 'expired' || remoteStatus === 'failed') && row.status === 'pending') {
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare("UPDATE payment_orders SET status = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+            .bind(remoteStatus, nowIso, row.id)
+            .run();
+          row.status = remoteStatus;
+          row.updated_at = nowIso;
+        }
+
+        return jsonResponse({ order: mapPaymentOrderRow(row), remoteStatus, credited });
+      }
+
+      // POST /api/admin/invoices/:id/status (manual mark paid / expired / failed)
+      const adminInvoiceStatusMatch = pathname.match(/^\/api\/admin\/invoices\/([^/]+)\/status$/);
+      if (adminInvoiceStatusMatch && method === 'POST') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const orderId = decodeURIComponent(adminInvoiceStatusMatch[1]);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const targetStatus = sanitizeText(body.status, 20);
+        if (targetStatus !== 'paid' && targetStatus !== 'expired' && targetStatus !== 'failed') {
+          return jsonResponse({ error: 'Status tujuan harus paid, expired, atau failed.' }, 400);
+        }
+
+        const row = await env.DB.prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1')
+          .bind(orderId)
+          .first<PaymentOrderRow>();
+        if (!row) return jsonResponse({ error: 'Invoice tidak ditemukan.' }, 404);
+
+        if (targetStatus === 'paid') {
+          if (row.status === 'paid') {
+            return jsonResponse({ order: mapPaymentOrderRow(row), credited: false });
+          }
+          // Ensure settleOrderAsPaid works even if previously expired/failed by resetting to pending first inside admin override
+          if (row.status !== 'pending') {
+            await env.DB.prepare("UPDATE payment_orders SET status = 'pending' WHERE id = ? AND status != 'paid'")
+              .bind(row.id)
+              .run();
+          }
+          const settled = await settleOrderAsPaid(env.DB, { ...row, status: 'pending' });
+          const refreshed = await env.DB.prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1')
+            .bind(row.id)
+            .first<PaymentOrderRow>();
+          return jsonResponse({
+            order: refreshed ? mapPaymentOrderRow(refreshed) : mapPaymentOrderRow(row),
+            credited: settled.settled,
+          });
+        }
+
+        if (row.status === 'paid') {
+          return jsonResponse({ error: 'Invoice yang sudah lunas tidak bisa dibatalkan otomatis.' }, 400);
+        }
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare('UPDATE payment_orders SET status = ?, updated_at = ? WHERE id = ?')
+          .bind(targetStatus, nowIso, row.id)
+          .run();
+        return jsonResponse({
+          order: mapPaymentOrderRow({ ...row, status: targetStatus, updated_at: nowIso }),
+          credited: false,
+        });
+      }
+
+      // GET /api/admin/settings (NEVER returns raw private/public keys or secrets)
+      if (pathname === '/api/admin/settings' && method === 'GET') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const settings = resolveRuntimeSettings(env, storedSettings);
+        const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        const secrets = computeAdminSecretStatus(env, storedSettings);
+        const payload: AdminSettingsResponse = {
+          settings,
+          secrets,
+          paymentMode: getPaymentGatewayMode(bpEnv),
+          defaultCallbackPath: '/api/payments/binderpay/webhook',
+        };
+        return jsonResponse(payload);
+      }
+
+      // PUT /api/admin/settings
+      if (pathname === '/api/admin/settings' && method === 'PUT') {
+        const admin = await getAuthenticatedAdmin(request, env);
+        if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const currentStored = await loadStoredAppSettings(env.DB);
+        const nextStored: StoredAppSettings = { ...currentStored };
+
+        if (typeof body.appName === 'string' && body.appName.trim()) {
+          nextStored.appName = sanitizeText(body.appName, 40);
+        }
+        if (body.welcomeBonusCoins !== undefined) {
+          nextStored.welcomeBonusCoins = clampInt(body.welcomeBonusCoins, 0, 1000, WELCOME_BONUS_COINS);
+        }
+        if (body.solveCostCoins !== undefined) {
+          nextStored.solveCostCoins = clampInt(body.solveCostCoins, 1, 100, SOLVE_COST_COINS);
+        }
+        if (body.adRewardCoins !== undefined) {
+          nextStored.adRewardCoins = clampInt(body.adRewardCoins, 1, 20, AD_REWARD_COINS);
+        }
+        if (body.adRewardDailyCap !== undefined) {
+          nextStored.adRewardDailyCap = clampInt(body.adRewardDailyCap, 0, 100, AD_REWARD_DAILY_CAP);
+        }
+        if (body.adRewardCooldownSeconds !== undefined) {
+          nextStored.adRewardCooldownSeconds = clampInt(body.adRewardCooldownSeconds, 0, 3600, AD_REWARD_COOLDOWN_SECONDS);
+        }
+        if (body.adRewardWatchSeconds !== undefined) {
+          nextStored.adRewardWatchSeconds = clampInt(body.adRewardWatchSeconds, 5, 120, AD_REWARD_WATCH_SECONDS);
+        }
+        if (typeof body.adRewardDirectLink === 'string') {
+          const trimmed = body.adRewardDirectLink.trim();
+          if (trimmed && !isSafeHttpsUrlString(trimmed)) {
+            return jsonResponse({ error: 'Link iklan harus menggunakan protokol HTTPS yang valid.' }, 400);
+          }
+          nextStored.adRewardDirectLink = trimmed ? isSafeHttpsUrlString(trimmed) : '';
+        }
+        if (body.binderpayEnv === 'sandbox' || body.binderpayEnv === 'production') {
+          nextStored.binderpayEnv = body.binderpayEnv;
+        }
+        if (typeof body.binderpayPartnerId === 'string') {
+          nextStored.binderpayPartnerId = sanitizeText(body.binderpayPartnerId, 80);
+        }
+        if (typeof body.binderpayVaChannel === 'string') {
+          const ch = body.binderpayVaChannel.trim().toUpperCase();
+          if ((VA_CHANNEL_OPTIONS as readonly string[]).includes(ch)) {
+            nextStored.binderpayVaChannel = ch;
+          }
+        }
+        if (typeof body.binderpayBaseUrl === 'string') {
+          const trimmed = body.binderpayBaseUrl.trim();
+          if (trimmed && !isSafeHttpsUrlString(trimmed)) {
+            return jsonResponse({ error: 'Base URL BinderPay harus berupa URL HTTPS yang valid.' }, 400);
+          }
+          nextStored.binderpayBaseUrl = trimmed ? isSafeHttpsUrlString(trimmed) : '';
+        }
+        if (typeof body.binderpayCallbackUrl === 'string') {
+          const trimmed = body.binderpayCallbackUrl.trim();
+          if (trimmed && !isSafeHttpsUrlString(trimmed)) {
+            return jsonResponse({ error: 'Callback URL BinderPay harus berupa URL HTTPS yang valid.' }, 400);
+          }
+          nextStored.binderpayCallbackUrl = trimmed ? isSafeHttpsUrlString(trimmed) : '';
+        }
+        if (Array.isArray(body.packages)) {
+          nextStored.packages = sanitizePackages(body.packages);
+        }
+
+        // Write-only secrets (only update when non-empty or explicit clear flag)
+        if (body.clearBinderpayPrivateKey === true) {
+          delete nextStored.binderpayPrivateKey;
+        } else if (typeof body.binderpayPrivateKey === 'string' && body.binderpayPrivateKey.trim()) {
+          nextStored.binderpayPrivateKey = body.binderpayPrivateKey.trim();
+        }
+        if (body.clearBinderpayPublicKey === true) {
+          delete nextStored.binderpayPublicKey;
+        } else if (typeof body.binderpayPublicKey === 'string' && body.binderpayPublicKey.trim()) {
+          nextStored.binderpayPublicKey = body.binderpayPublicKey.trim();
+        }
+        if (body.clearAdPostbackSecret === true) {
+          delete nextStored.adPostbackSecret;
+        } else if (typeof body.adPostbackSecret === 'string' && body.adPostbackSecret.trim()) {
+          nextStored.adPostbackSecret = body.adPostbackSecret.trim().slice(0, 128);
+        }
+
+        await saveStoredAppSettings(env.DB, nextStored);
+
+        const settings = resolveRuntimeSettings(env, nextStored);
+        const bpEnv = buildEffectiveBinderPayEnv(env, nextStored);
+        const secrets = computeAdminSecretStatus(env, nextStored);
+        const payload: AdminSettingsResponse = {
+          settings,
+          secrets,
+          paymentMode: getPaymentGatewayMode(bpEnv),
+          defaultCallbackPath: '/api/payments/binderpay/webhook',
+        };
+        return jsonResponse(payload);
       }
 
       return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);

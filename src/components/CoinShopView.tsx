@@ -26,6 +26,7 @@ import {
 } from '../shared/coins.ts';
 import type {
   AdRewardStatus,
+  CoinPackage,
   CoinTransaction,
   PaymentMethodId,
   PaymentOrder,
@@ -40,6 +41,8 @@ interface CoinShopViewProps {
   transactions: CoinTransaction[];
   loading: boolean;
   paymentMode: 'sandbox-preview' | 'binderpay';
+  packages?: CoinPackage[];
+  solveCost?: number;
   adRewardStatus: AdRewardStatus | null;
   adStarting?: boolean;
   onWatchAd: () => Promise<void>;
@@ -80,6 +83,8 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   transactions,
   loading,
   paymentMode,
+  packages,
+  solveCost = SOLVE_COST_COINS,
   adRewardStatus,
   adStarting = false,
   onWatchAd,
@@ -88,8 +93,9 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   onCancelOrder,
   onBackToStudy,
 }) => {
+  const availablePackages = packages && packages.length > 0 ? packages : COIN_PACKAGES;
   const [selectedPkgId, setSelectedPkgId] = useState<string>(
-    COIN_PACKAGES.find((p) => p.featured)?.id ?? COIN_PACKAGES[0].id
+    availablePackages.find((p) => p.featured)?.id ?? availablePackages[0].id
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('qris');
   const [buying, setBuying] = useState(false);
@@ -105,7 +111,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   const [orderSecondsLeft, setOrderSecondsLeft] = useState<number | null>(null);
 
   const activePkg =
-    COIN_PACKAGES.find((p) => p.id === selectedPkgId) ?? COIN_PACKAGES[0];
+    availablePackages.find((p) => p.id === selectedPkgId) ?? availablePackages[0];
 
   // Live cooldown countdown for next rewarded ad claim
   useEffect(() => {
@@ -325,7 +331,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
               </span>
             </div>
             <p className="mt-1.5 text-xs text-[#526581] sm:text-sm">
-              1 soal PR = {SOLVE_COST_COINS} Koin · Tanya lanjutan gratis · Gagal dijawab? Koin otomatis balik!
+              1 soal PR = {solveCost} Koin · Tanya lanjutan gratis · Gagal dijawab? Koin otomatis balik!
             </p>
             {(showWalletSplit || adFreeActive) && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
@@ -508,7 +514,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
           )}
 
           <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-            {COIN_PACKAGES.map((pkg) => {
+            {availablePackages.map((pkg) => {
               const active = pkg.id === activePkg.id;
               return (
                 <button
@@ -730,6 +736,8 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
                         <RotateCcw className="h-4 w-4" aria-hidden="true" />
                       ) : tx.type === 'ad_reward' ? (
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                      ) : tx.type === 'admin_adjust' ? (
+                        <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                       ) : isCredit ? (
                         <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
                       ) : (

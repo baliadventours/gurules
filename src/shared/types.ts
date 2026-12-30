@@ -9,7 +9,8 @@ export type CoinTransactionType =
   | 'solve_spend'
   | 'topup'
   | 'refund'
-  | 'ad_reward';
+  | 'ad_reward'
+  | 'admin_adjust';
 
 export interface SubjectOption {
   id: string;
@@ -165,3 +166,93 @@ export interface AppHealth {
   aiConfigured: boolean;
   aiMode: 'binding' | 'rest' | 'demo-preview';
 }
+
+export interface AdminAccountPublic {
+  id: string;
+  name: string;
+  email: string;
+  source: 'db' | 'env';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAuthStatus {
+  needsSetup: boolean;
+  authenticated: boolean;
+  envOverrideActive: boolean;
+  admin: AdminAccountPublic | null;
+}
+
+export interface AdminOverviewStats {
+  totalMembers: number;
+  newMembersToday: number;
+  totalHomeworkSolved: number;
+  totalCoinsInCirculation: number;
+  totalPaidCoins: number;
+  totalFreeCoins: number;
+  totalInvoices: number;
+  paidInvoices: number;
+  pendingInvoices: number;
+  expiredOrFailedInvoices: number;
+  totalRevenueIdr: number;
+  revenueTodayIdr: number;
+  adClaimsToday: number;
+}
+
+export interface AdminMemberRecord {
+  id: string;
+  name: string;
+  whatsapp: string | null;
+  gradeLabel: string;
+  stage: EducationStage;
+  fase: string;
+  coins: number;
+  freeCoins: number;
+  paidCoins: number;
+  isAdFree: boolean;
+  homeworkCount: number;
+  paidOrderCount: number;
+  totalSpentIdr: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminInvoiceRecord extends PaymentOrder {
+  studentName: string;
+  studentWhatsApp: string | null;
+  studentGradeLabel: string;
+}
+
+export interface AppRuntimeSettings {
+  appName: string;
+  welcomeBonusCoins: number;
+  solveCostCoins: number;
+  adRewardCoins: number;
+  adRewardDailyCap: number;
+  adRewardCooldownSeconds: number;
+  adRewardWatchSeconds: number;
+  adRewardDirectLink: string;
+  binderpayEnv: 'sandbox' | 'production';
+  binderpayPartnerId: string;
+  binderpayVaChannel: string;
+  binderpayBaseUrl: string;
+  binderpayCallbackUrl: string;
+  packages: CoinPackage[];
+}
+
+export interface AdminSecretStatus {
+  hasBinderpayPrivateKey: boolean;
+  binderpayPrivateKeySource: 'env' | 'db' | 'none';
+  hasBinderpayPublicKey: boolean;
+  binderpayPublicKeySource: 'env' | 'db' | 'none';
+  hasAdPostbackSecret: boolean;
+  adPostbackSecretSource: 'env' | 'db' | 'none';
+}
+
+export interface AdminSettingsResponse {
+  settings: AppRuntimeSettings;
+  secrets: AdminSecretStatus;
+  paymentMode: 'binderpay' | 'sandbox-preview';
+  defaultCallbackPath: string;
+}
+

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import playfulSolvingClouds from './assets/images/playful_solving_clouds_1798553308884.jpg';
+import { AdminDashboard } from './components/AdminDashboard.tsx';
 import { BottomDock, type DockTab } from './components/BottomDock.tsx';
 import { CameraCaptureModal, readAndCompressFile } from './components/CameraCaptureModal.tsx';
 import { CoinShopView } from './components/CoinShopView.tsx';
@@ -22,10 +23,12 @@ import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { RewardedAdModal } from './components/RewardedAdModal.tsx';
 import { SolutionCard } from './components/SolutionCard.tsx';
-import { AD_REWARD_COINS, SOLVE_COST_COINS } from './shared/coins.ts';
+import { AD_REWARD_COINS, COIN_PACKAGES, SOLVE_COST_COINS } from './shared/coins.ts';
 import type {
   AdRewardSessionStart,
   AdRewardStatus,
+  AppRuntimeSettings,
+  CoinPackage,
   CoinTransaction,
   HomeworkInputMode,
   HomeworkSession,
@@ -171,6 +174,13 @@ const IllustrationFrame: React.FC<{
 };
 
 export function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.location.pathname.startsWith('/admin') : false
+  );
+  const [appName, setAppName] = useState('PR Pintar');
+  const [coinPackages, setCoinPackages] = useState<CoinPackage[]>(COIN_PACKAGES);
+  const [solveCostCoins, setSolveCostCoins] = useState<number>(SOLVE_COST_COINS);
+
   const [booting, setBooting] = useState(true);
   const [student, setStudent] = useState<StudentProfile | null>(null);
 
@@ -226,6 +236,45 @@ export function App() {
 
   // Profile modal
   const [profileOpen, setProfileOpen] = useState(false);
+
+  const openAdminPanel = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin')) {
+      window.history.pushState({}, '', '/admin');
+    }
+    setIsAdminRoute(true);
+  }, []);
+
+  const closeAdminPanel = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setIsAdminRoute(window.location.pathname.startsWith('/admin'));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const loadRuntimeConfig = useCallback(async () => {
+    try {
+      const cfg = await apiRequest<{
+        appName?: string;
+        packages?: CoinPackage[];
+        solveCost?: number;
+        paymentMode?: 'sandbox-preview' | 'binderpay';
+      }>('/api/coins/packages');
+      if (cfg.appName) setAppName(cfg.appName);
+      if (Array.isArray(cfg.packages) && cfg.packages.length > 0) setCoinPackages(cfg.packages);
+      if (typeof cfg.solveCost === 'number' && cfg.solveCost >= 1) setSolveCostCoins(cfg.solveCost);
+      if (cfg.paymentMode) setPaymentMode(cfg.paymentMode);
+    } catch {
+      // Keep defaults
+    }
+  }, []);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -306,10 +355,11 @@ export function App() {
       }
     }
     restoreSession();
+    void loadRuntimeConfig();
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadRuntimeConfig]);
 
   const activeSubject = selectedSubject ?? student?.subjects[0] ?? null;
 
@@ -534,10 +584,10 @@ export function App() {
       return;
     }
 
-    if (student.coins < SOLVE_COST_COINS) {
+    if (student.coins < solveCostCoins) {
       setNeedsCoins(true);
       setSolveError(
-        `Koin kamu tinggal ${student.coins} (butuh ${SOLVE_COST_COINS} Koin). Isi koin dulu yuk!`
+        `Koin kamu tinggal ${student.coins} (butuh ${solveCostCoins} Koin). Isi koin dulu yuk!`
       );
       return;
     }
@@ -699,11 +749,11 @@ export function App() {
       setAdRewardStatus(data.status);
     }
     setAdSession(null);
-    if (data.coins >= SOLVE_COST_COINS) {
+    if (data.coins >= solveCostCoins) {
       setNeedsCoins(false);
       setSolveError(null);
     }
-  }, []);
+  }, [solveCostCoins]);
 
   const handleCreateCheckout = useCallback(
     async (packageId: string, method: PaymentMethodId) => {
@@ -782,6 +832,7 @@ export function App() {
   const openCoinsTab = () => {
     setActiveView('coins');
     loadWallet();
+    void loadRuntimeConfig();
   };
 
   const startFreshHomework = () => {
@@ -821,6 +872,19 @@ export function App() {
     !student ||
     (activeView === 'work' && (workStep === 'compose' || workStep === 'processing'));
 
+  if (isAdminRoute) {
+    return (
+      <AdminDashboard
+        onBackToApp={closeAdminPanel}
+        onSettingsUpdated={(updated: AppRuntimeSettings) => {
+          setAppName(updated.appName);
+          setCoinPackages(updated.packages);
+          setSolveCostCoins(updated.solveCostCoins);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="sky-daylight-canvas flex h-[100dvh] flex-col overflow-hidden text-[#182233]">
       {/* Top bar */}
@@ -837,7 +901,7 @@ export function App() {
               <Sun className="h-4 w-4 text-[#FDE047]" aria-hidden="true" />
             </span>
             <span className="font-display text-lg tracking-tight text-[#182233] sm:text-xl">
-              PR Pintar
+              {appName}
             </span>
           </button>
 
@@ -1113,7 +1177,7 @@ export function App() {
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <button
                     type="submit"
                     disabled={regSubmitting}
@@ -1124,6 +1188,13 @@ export function App() {
                         ? 'Menyiapkan...'
                         : 'Masuk...'
                       : 'Lanjut'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openAdminPanel}
+                    className="text-xs font-semibold text-[#64748B] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+                  >
+                    Panel Admin
                   </button>
                 </div>
               </form>
@@ -1185,6 +1256,8 @@ export function App() {
               transactions={coinTx}
               loading={walletLoading}
               paymentMode={paymentMode}
+              packages={coinPackages}
+              solveCost={solveCostCoins}
               adRewardStatus={adRewardStatus}
               adStarting={adStarting}
               onWatchAd={handleStartAdReward}
@@ -1401,7 +1474,7 @@ export function App() {
                   />
                 </div>
 
-                {student.coins < SOLVE_COST_COINS ? (
+                {student.coins < solveCostCoins ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {!student.isAdFree && (
                       <button
@@ -1411,7 +1484,7 @@ export function App() {
                         className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#059669] px-4 py-2 font-display text-sm text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0 sm:text-base"
                       >
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                        Koin Gratis (+{AD_REWARD_COINS})
+                        Koin Gratis (+{adRewardStatus?.rewardCoins ?? AD_REWARD_COINS})
                       </button>
                     )}
                     <button
@@ -1430,7 +1503,7 @@ export function App() {
                     className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#2563EB] px-5 py-2 font-display text-sm text-white shadow-sm hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 sm:text-base"
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
-                    Kerjain · {SOLVE_COST_COINS} Koin
+                    Kerjain · {solveCostCoins} Koin
                   </button>
                 )}
               </div>
@@ -1570,6 +1643,7 @@ export function App() {
           onClose={() => setProfileOpen(false)}
           onSave={handleSaveProfile}
           onOpenCoins={openCoinsTab}
+          onOpenAdmin={openAdminPanel}
           onLogout={handleLogout}
         />
       )}

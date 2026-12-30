@@ -51,7 +51,26 @@ import {
   validateAndDecodeImageDataUrl,
   verifyPassword,
 } from './src/shared/security.ts';
+import {
+  buildAdminSessionCookie,
+  buildClearAdminCookie,
+  buildEffectiveBinderPayEnv,
+  clampInt,
+  computeAdminSecretStatus,
+  extractAdminToken,
+  getEffectiveAdPostbackSecret,
+  isSafeHttpsUrlString,
+  resolveRuntimeSettings,
+  sanitizePackages,
+  VA_CHANNEL_OPTIONS,
+  type SettingsEnvSource,
+  type StoredAppSettings,
+} from './src/shared/settings.ts';
 import type {
+  AdminAccountPublic,
+  AdminInvoiceRecord,
+  AdminMemberRecord,
+  AdminOverviewStats,
   AdRewardSessionStart,
   AdRewardStatus,
   AppHealth,
@@ -86,22 +105,58 @@ interface StoredAdRewardSession {
   claimedAt?: string | null;
 }
 
+interface StoredAdminAccount {
+  id: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  passwordSalt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredAdminSession {
+  tokenHash: string;
+  adminId: string;
+  adminName: string;
+  adminEmail: string;
+  source: 'db' | 'env';
+  expiresAt: string;
+  createdAt: string;
+}
+
 interface LocalDatabase {
   students: StoredStudent[];
   homework: HomeworkSession[];
   coinTransactions: CoinTransaction[];
   paymentOrders: PaymentOrder[];
   adRewardSessions: StoredAdRewardSession[];
+  adminAccount: StoredAdminAccount | null;
+  adminSessions: StoredAdminSession[];
+  appSettings: StoredAppSettings;
 }
 
 function ensureStorageDirs(): void {
   fs.mkdirSync(IMAGES_DIR, { recursive: true });
 }
 
+function emptyDb(): LocalDatabase {
+  return {
+    students: [],
+    homework: [],
+    coinTransactions: [],
+    paymentOrders: [],
+    adRewardSessions: [],
+    adminAccount: null,
+    adminSessions: [],
+    appSettings: {},
+  };
+}
+
 function loadDb(): LocalDatabase {
   ensureStorageDirs();
   if (!fs.existsSync(DB_FILE)) {
-    return { students: [], homework: [], coinTransactions: [], paymentOrders: [], adRewardSessions: [] };
+    return emptyDb();
   }
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
@@ -133,9 +188,12 @@ function loadDb(): LocalDatabase {
       coinTransactions: Array.isArray(parsed.coinTransactions) ? parsed.coinTransactions : [],
       paymentOrders: Array.isArray(parsed.paymentOrders) ? parsed.paymentOrders : [],
       adRewardSessions: Array.isArray(parsed.adRewardSessions) ? parsed.adRewardSessions : [],
+      adminAccount: parsed.adminAccount ?? null,
+      adminSessions: Array.isArray(parsed.adminSessions) ? parsed.adminSessions : [],
+      appSettings: parsed.appSettings && typeof parsed.appSettings === 'object' ? parsed.appSettings : {},
     };
   } catch {
-    return { students: [], homework: [], coinTransactions: [], paymentOrders: [], adRewardSessions: [] };
+    return emptyDb();
   }
 }
 
@@ -174,50 +232,84 @@ function getBinderPayEnv(): BinderPayEnv {
   };
 }
 
-function getAdWatchSeconds(): number {
-  const parsed = Number(process.env.AD_REWARD_WATCH_SECONDS);
-  if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 120) {
-    return Math.round(parsed);
-  }
-  return AD_REWARD_WATCH_SECONDS;
+function getRawSettingsEnv(): SettingsEnvSource {
+  return {
+    ...getBinderPayEnv(),
+    AD_REWARD_DIRECT_LINK: process.env.AD_REWARD_DIRECT_LINK || '',
+    AD_POSTBACK_SECRET: process.env.AD_POSTBACK_SECRET || '',
+    AD_REWARD_WATCH_SECONDS: process.env.AD_REWARD_WATCH_SECONDS || '',
+  };
 }
 
-function getSafeAdUrl(): string | null {
-  const raw = process.env.AD_REWARD_DIRECT_LINK?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'https:' ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
+function getEffectiveBinderPayEnv(db: LocalDatabase): BinderPayEnv {
+  return buildEffectiveBinderPayEnv(getRawSettingsEnv(), db.appSettings);
+}
+
+function getEffectiveRuntimeSettings(db: LocalDatabase) {
+  return resolveRuntimeSettings(getRawSettingsEnv(), db.appSettings);
+}
+
+function getAdWatchSeconds(db?: LocalDatabase): number {
+  const effective = getEffectiveRuntimeSettings(db ?? loadDb());
+  return effective.adRewardWatchSeconds;
+}
+
+function getSafeAdUrl(db?: LocalDatabase): string | null {
+  const effective = getEffectiveRuntimeSettings(db ?? loadDb());
+  return effective.adRewardDirectLink || null;
 }
 
 function computeAdRewardStatusLocal(db: LocalDatabase, studentId: string): AdRewardStatus {
+  const eff = getEffectiveRuntimeSettings(db);
   const dayKey = getWibDayKey();
   const claimed = db.adRewardSessions
     .filter((s) => s.studentId === studentId && s.dayKey === dayKey && s.status === 'claimed')
     .sort((a, b) => (b.claimedAt || '').localeCompare(a.claimedAt || ''));
 
   const claimedToday = claimed.reduce((sum, s) => sum + (s.rewardCoins || 0), 0);
-  const remainingToday = Math.max(0, AD_REWARD_DAILY_CAP - claimedToday);
+  const remainingToday = Math.max(0, eff.adRewardDailyCap - claimedToday);
   const lastClaimIso = claimed[0]?.claimedAt ?? null;
   let nextClaimAt: string | null = null;
-  if (lastClaimIso) {
-    const nextMs = Date.parse(lastClaimIso) + AD_REWARD_COOLDOWN_SECONDS * 1000;
+  if (lastClaimIso && eff.adRewardCooldownSeconds > 0) {
+    const nextMs = Date.parse(lastClaimIso) + eff.adRewardCooldownSeconds * 1000;
     if (Number.isFinite(nextMs) && nextMs > Date.now()) {
       nextClaimAt = new Date(nextMs).toISOString();
     }
   }
   return {
-    rewardCoins: AD_REWARD_COINS,
-    dailyCap: AD_REWARD_DAILY_CAP,
+    rewardCoins: eff.adRewardCoins,
+    dailyCap: eff.adRewardDailyCap,
     claimedToday,
     remainingToday,
-    cooldownSeconds: AD_REWARD_COOLDOWN_SECONDS,
+    cooldownSeconds: eff.adRewardCooldownSeconds,
     nextClaimAt,
-    watchSeconds: getAdWatchSeconds(),
-    configured: Boolean(getSafeAdUrl()),
+    watchSeconds: eff.adRewardWatchSeconds,
+    configured: Boolean(eff.adRewardDirectLink),
+  };
+}
+
+async function getAuthenticatedAdmin(
+  req: Request,
+  db: LocalDatabase
+): Promise<AdminAccountPublic | null> {
+  const token = extractAdminToken({
+    authorization: req.header('authorization'),
+    cookie: req.header('cookie'),
+  });
+  if (!token) return null;
+  const hash = await sha256Hex(token);
+  const nowMs = Date.now();
+  const session = db.adminSessions.find(
+    (s) => s.tokenHash === hash && Date.parse(s.expiresAt) > nowMs
+  );
+  if (!session) return null;
+  return {
+    id: session.adminId,
+    name: session.adminName,
+    email: session.adminEmail,
+    source: session.source,
+    createdAt: session.createdAt,
+    updatedAt: session.createdAt,
   };
 }
 
@@ -342,12 +434,19 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 app.get('/api/coins/packages', (_req: Request, res: Response) => {
+  const db = loadDb();
+  const eff = getEffectiveRuntimeSettings(db);
   res.json({
-    packages: COIN_PACKAGES,
-    solveCost: SOLVE_COST_COINS,
+    appName: eff.appName,
+    packages: eff.packages,
+    solveCost: eff.solveCostCoins,
     followUpCost: FOLLOWUP_COST_COINS,
-    welcomeBonus: WELCOME_BONUS_COINS,
-    paymentMode: getPaymentGatewayMode(getBinderPayEnv()),
+    welcomeBonus: eff.welcomeBonusCoins,
+    adRewardCoins: eff.adRewardCoins,
+    adRewardDailyCap: eff.adRewardDailyCap,
+    adRewardCooldownSeconds: eff.adRewardCooldownSeconds,
+    adRewardWatchSeconds: eff.adRewardWatchSeconds,
+    paymentMode: getPaymentGatewayMode(getEffectiveBinderPayEnv(db)),
   });
 });
 
@@ -370,7 +469,7 @@ app.get('/api/coins/wallet', async (req: Request, res: Response) => {
     paidCoins: pub.paidCoins,
     isAdFree: pub.isAdFree,
     transactions,
-    paymentMode: getPaymentGatewayMode(getBinderPayEnv()),
+    paymentMode: getPaymentGatewayMode(getEffectiveBinderPayEnv(db)),
   });
 });
 
@@ -386,7 +485,8 @@ app.post('/api/coins/checkout', async (req: Request, res: Response) => {
     const packageId = sanitizeText(body.packageId, 40);
     const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
 
-    const pkg = findCoinPackage(packageId);
+    const eff = getEffectiveRuntimeSettings(db);
+    const pkg = eff.packages.find((p) => p.id === packageId) ?? findCoinPackage(packageId);
     if (!pkg) {
       res.status(400).json({ error: 'Paket koin nggak ketemu. Pilih paket yang tersedia ya!' });
       return;
@@ -396,7 +496,7 @@ app.post('/api/coins/checkout', async (req: Request, res: Response) => {
       return;
     }
 
-    const bpEnv = getBinderPayEnv();
+    const bpEnv = getEffectiveBinderPayEnv(db);
     const orderId = randomId('ord');
     const partnerRef = `GL-${Date.now()}-${orderId.slice(-6).toUpperCase()}`;
     const now = new Date().toISOString();
@@ -490,7 +590,7 @@ app.get('/api/coins/orders/:id', async (req: Request, res: Response) => {
   }
   let currentCoins = student.coins;
   let settledTx: CoinTransaction | null = null;
-  const bpEnv = getBinderPayEnv();
+  const bpEnv = getEffectiveBinderPayEnv(db);
   if (order.status === 'pending' && order.provider === 'binderpay' && isBinderPayConfigured(bpEnv)) {
     try {
       const remoteStatus = await checkBinderPayStatus(bpEnv, {
@@ -531,7 +631,7 @@ app.post('/api/coins/orders/:id/cancel', async (req: Request, res: Response) => 
     return;
   }
   if (order.status === 'pending') {
-    const bpEnv = getBinderPayEnv();
+    const bpEnv = getEffectiveBinderPayEnv(db);
     if (order.provider === 'binderpay' && order.paymentMethod !== 'va' && isBinderPayConfigured(bpEnv)) {
       await cancelBinderPayQris(bpEnv, {
         partnerRef: order.partnerRef,
@@ -547,7 +647,8 @@ app.post('/api/coins/orders/:id/cancel', async (req: Request, res: Response) => 
 });
 
 app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) => {
-  const bpEnv = getBinderPayEnv();
+  const db = loadDb();
+  const bpEnv = getEffectiveBinderPayEnv(db);
   if (!isBinderPayWebhookConfigured(bpEnv)) {
     res.status(503).json({
       responseCode: '5030000',
@@ -575,7 +676,6 @@ app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) 
     res.status(400).json({ responseCode: '4000000', responseMessage: 'Payload webhook tidak valid.' });
     return;
   }
-  const db = loadDb();
   let order = event.partnerRef
     ? db.paymentOrders.find((o) => o.partnerRef === event.partnerRef)
     : undefined;
@@ -602,11 +702,11 @@ app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) 
 });
 
 app.post('/api/coins/topup', async (req: Request, res: Response) => {
-  if (isBinderPayConfigured(getBinderPayEnv())) {
+  const db = loadDb();
+  if (isBinderPayConfigured(getEffectiveBinderPayEnv(db))) {
     res.status(403).json({ error: 'Pembayaran langsung dinonaktifkan. Gunakan checkout BinderPay.' });
     return;
   }
-  const db = loadDb();
   const student = await getAuthenticatedStudent(req, db);
   if (!student) {
     res.status(401).json({ error: 'Yuk kenalan & daftar dulu ya!' });
@@ -616,7 +716,8 @@ app.post('/api/coins/topup', async (req: Request, res: Response) => {
   const packageId = sanitizeText(body.packageId, 40);
   const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
 
-  const pkg = findCoinPackage(packageId);
+  const eff = getEffectiveRuntimeSettings(db);
+  const pkg = eff.packages.find((p) => p.id === packageId) ?? findCoinPackage(packageId);
   if (!pkg) {
     res.status(400).json({ error: 'Paket koin nggak ketemu. Pilih paket yang tersedia ya!' });
     return;
@@ -676,9 +777,10 @@ app.post('/api/coins/ad-reward/start', async (req: Request, res: Response) => {
     return;
   }
   const status = computeAdRewardStatusLocal(db, student.id);
-  if (status.remainingToday < AD_REWARD_COINS) {
+  const eff = getEffectiveRuntimeSettings(db);
+  if (status.remainingToday < eff.adRewardCoins) {
     res.status(429).json({
-      error: `Kuota koin gratis hari ini sudah habis (${AD_REWARD_DAILY_CAP}/${AD_REWARD_DAILY_CAP} Koin). Balik lagi besok atau isi koin biar bebas iklan!`,
+      error: `Kuota koin gratis hari ini sudah habis (${eff.adRewardDailyCap}/${eff.adRewardDailyCap} Koin). Balik lagi besok atau isi koin biar bebas iklan!`,
       code: 'AD_DAILY_CAP',
       status,
     });
@@ -699,7 +801,7 @@ app.post('/api/coins/ad-reward/start', async (req: Request, res: Response) => {
     id: randomId('adr'),
     studentId: student.id,
     status: 'started',
-    rewardCoins: AD_REWARD_COINS,
+    rewardCoins: eff.adRewardCoins,
     dayKey: getWibDayKey(now),
     startedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + 10 * 60 * 1000).toISOString(),
@@ -708,10 +810,10 @@ app.post('/api/coins/ad-reward/start', async (req: Request, res: Response) => {
   db.adRewardSessions.push(session);
   saveDb(db);
 
-  const adUrl = getSafeAdUrl();
+  const adUrl = getSafeAdUrl(db);
   const payload: AdRewardSessionStart = {
     sessionId: session.id,
-    rewardCoins: AD_REWARD_COINS,
+    rewardCoins: eff.adRewardCoins,
     watchSeconds: status.watchSeconds,
     expiresAt: session.expiresAt,
     adUrl,
@@ -796,7 +898,8 @@ app.post('/api/coins/ad-reward/claim', async (req: Request, res: Response) => {
 });
 
 app.post('/api/ads/postback', (req: Request, res: Response) => {
-  const expectedSecret = process.env.AD_POSTBACK_SECRET?.trim();
+  const db = loadDb();
+  const expectedSecret = getEffectiveAdPostbackSecret(getRawSettingsEnv(), db.appSettings);
   if (!expectedSecret) {
     res.status(503).json({ error: 'Ad postback belum dikonfigurasi.' });
     return;
@@ -818,13 +921,13 @@ app.post('/api/ads/postback', (req: Request, res: Response) => {
     res.status(400).json({ error: 'studentId dan transactionId wajib diisi.' });
     return;
   }
-  const db = loadDb();
   if (db.adRewardSessions.some((s) => s.providerTxId === providerTxId)) {
     res.json({ ok: true, skipped: 'duplicate' });
     return;
   }
+  const eff = getEffectiveRuntimeSettings(db);
   const statusBefore = computeAdRewardStatusLocal(db, studentId);
-  if (statusBefore.remainingToday < AD_REWARD_COINS) {
+  if (statusBefore.remainingToday < eff.adRewardCoins) {
     res.json({ ok: true, skipped: 'daily_cap' });
     return;
   }
@@ -903,6 +1006,8 @@ app.post('/api/student/register', async (req: Request, res: Response) => {
     const { hash: passwordHash, salt: passwordSalt } = await hashPassword(password);
     const now = new Date().toISOString();
 
+    const eff = getEffectiveRuntimeSettings(db);
+    const welcomeCoins = eff.welcomeBonusCoins;
     const stored: StoredStudent = {
       id,
       name,
@@ -915,8 +1020,8 @@ app.post('/api/student/register', async (req: Request, res: Response) => {
       gradeLabel: curriculum.gradeLabel,
       smkMajor: curriculum.smkMajor,
       subjects: curriculum.subjects,
-      coins: WELCOME_BONUS_COINS,
-      freeCoins: WELCOME_BONUS_COINS,
+      coins: welcomeCoins,
+      freeCoins: welcomeCoins,
       paidCoins: 0,
       isAdFree: false,
       sessionTokenHash: tokenHash,
@@ -1088,11 +1193,13 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
     return;
   }
 
-  if (student.coins < SOLVE_COST_COINS) {
+  const solveCost = getEffectiveRuntimeSettings(db).solveCostCoins;
+
+  if (student.coins < solveCost) {
     res.status(402).json({
-      error: `Koin kamu tinggal ${student.coins} nih (butuh ${SOLVE_COST_COINS} Koin). Yuk isi koin dulu biar bisa lanjut!`,
+      error: `Koin kamu tinggal ${student.coins} nih (butuh ${solveCost} Koin). Yuk isi koin dulu biar bisa lanjut!`,
       code: 'INSUFFICIENT_COINS',
-      requiredCoins: SOLVE_COST_COINS,
+      requiredCoins: solveCost,
       currentCoins: student.coins,
     });
     return;
@@ -1123,21 +1230,21 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
 
   const now = new Date().toISOString();
   const freeAvail = typeof student.freeCoins === 'number' ? Math.max(0, student.freeCoins) : 0;
-  const spentFromFree = Math.min(freeAvail, SOLVE_COST_COINS);
-  const spentFromPaid = Math.max(0, SOLVE_COST_COINS - spentFromFree);
+  const spentFromFree = Math.min(freeAvail, solveCost);
+  const spentFromPaid = Math.max(0, solveCost - spentFromFree);
   student.freeCoins = Math.max(0, freeAvail - spentFromFree);
   student.paidCoins = Math.max(0, (student.paidCoins ?? 0) - spentFromPaid);
   student.isAdFree = student.paidCoins > 0;
-  student.coins -= SOLVE_COST_COINS;
+  student.coins -= solveCost;
   student.updatedAt = now;
 
   db.coinTransactions.push({
     id: randomId('tx'),
     studentId: student.id,
     type: 'solve_spend',
-    amount: -SOLVE_COST_COINS,
+    amount: -solveCost,
     balanceAfter: student.coins,
-    description: `Kerjain soal ${subject} (-${SOLVE_COST_COINS} Koin)`,
+    description: `Kerjain soal ${subject} (-${solveCost} Koin)`,
     createdAt: now,
   });
 
@@ -1154,7 +1261,7 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
     answer: null,
     followUps: [],
     modelUsed: null,
-    coinsSpent: SOLVE_COST_COINS,
+    coinsSpent: solveCost,
     isDemo: false,
     errorMessage: null,
     createdAt: now,
@@ -1347,6 +1454,621 @@ app.delete('/api/homework/:id', async (req: Request, res: Response) => {
   }
   saveDb(db);
   res.json({ ok: true });
+});
+
+// ======================== ADMIN DASHBOARD API ========================
+
+function buildAdminMemberRecords(db: LocalDatabase): AdminMemberRecord[] {
+  const hwCount = new Map<string, number>();
+  for (const h of db.homework) {
+    hwCount.set(h.studentId, (hwCount.get(h.studentId) ?? 0) + 1);
+  }
+  const paidCount = new Map<string, number>();
+  const spentMap = new Map<string, number>();
+  for (const o of db.paymentOrders) {
+    if (o.status === 'paid') {
+      paidCount.set(o.studentId, (paidCount.get(o.studentId) ?? 0) + 1);
+      spentMap.set(o.studentId, (spentMap.get(o.studentId) ?? 0) + o.amountIdr);
+    }
+  }
+  return db.students
+    .map((s) => {
+      const pub = toPublicStudent(s);
+      return {
+        id: pub.id,
+        name: pub.name,
+        whatsapp: pub.whatsapp ?? null,
+        gradeLabel: pub.gradeLabel,
+        stage: pub.stage,
+        fase: pub.fase,
+        coins: pub.coins,
+        freeCoins: pub.freeCoins ?? 0,
+        paidCoins: pub.paidCoins ?? 0,
+        isAdFree: Boolean(pub.isAdFree),
+        homeworkCount: hwCount.get(pub.id) ?? 0,
+        paidOrderCount: paidCount.get(pub.id) ?? 0,
+        totalSpentIdr: spentMap.get(pub.id) ?? 0,
+        createdAt: pub.createdAt,
+        updatedAt: pub.updatedAt,
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function buildAdminInvoiceRecords(db: LocalDatabase): AdminInvoiceRecord[] {
+  const studentMap = new Map(db.students.map((s) => [s.id, s]));
+  return [...db.paymentOrders]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((o) => {
+      const st = studentMap.get(o.studentId);
+      return {
+        ...o,
+        studentName: st?.name ?? 'Siswa terhapus',
+        studentWhatsApp: st?.whatsapp ?? null,
+        studentGradeLabel: st?.gradeLabel ?? '-',
+      };
+    });
+}
+
+async function createAdminSession(
+  res: Response,
+  req: Request,
+  db: LocalDatabase,
+  admin: AdminAccountPublic
+): Promise<string> {
+  const token = generateSessionToken();
+  const tokenHash = await sha256Hex(token);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  db.adminSessions = db.adminSessions
+    .filter((s) => Date.parse(s.expiresAt) > now.getTime())
+    .slice(-19);
+  db.adminSessions.push({
+    tokenHash,
+    adminId: admin.id,
+    adminName: admin.name,
+    adminEmail: admin.email,
+    source: admin.source,
+    expiresAt,
+    createdAt: now.toISOString(),
+  });
+  saveDb(db);
+  res.setHeader('Set-Cookie', buildAdminSessionCookie(token, isHttpsReq(req)));
+  return token;
+}
+
+app.get('/api/admin/auth/status', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const envOverrideActive = Boolean(process.env.ADMIN_PASSWORD?.trim());
+  const needsSetup = !envOverrideActive && !db.adminAccount;
+  const admin = await getAuthenticatedAdmin(req, db);
+  res.json({
+    needsSetup,
+    authenticated: Boolean(admin),
+    envOverrideActive,
+    admin,
+  });
+});
+
+app.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
+  const db = loadDb();
+  if (process.env.ADMIN_PASSWORD?.trim() || db.adminAccount) {
+    res.status(409).json({ error: 'Akun admin sudah terdaftar. Silakan masuk dengan akun admin.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const name = sanitizeText(body.name, 60) || 'Admin Guru Les';
+  const email = sanitizeText(body.email, 120).toLowerCase();
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: 'Masukkan alamat email admin yang valid.' });
+    return;
+  }
+  if (password.length < 8 || password.length > 100) {
+    res.status(400).json({ error: 'Kata sandi admin minimal 8 karakter.' });
+    return;
+  }
+  const { hash, salt } = await hashPassword(password);
+  const now = new Date().toISOString();
+  db.adminAccount = {
+    id: randomId('adm'),
+    name,
+    email,
+    passwordHash: hash,
+    passwordSalt: salt,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const pub: AdminAccountPublic = {
+    id: db.adminAccount.id,
+    name: db.adminAccount.name,
+    email: db.adminAccount.email,
+    source: 'db',
+    createdAt: now,
+    updatedAt: now,
+  };
+  const adminToken = await createAdminSession(res, req, db, pub);
+  res.status(201).json({ admin: pub, adminToken });
+});
+
+app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const email = sanitizeText(body.email, 120).toLowerCase();
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!email || !password) {
+    res.status(400).json({ error: 'Masukkan email dan kata sandi admin.' });
+    return;
+  }
+
+  const envPass = process.env.ADMIN_PASSWORD?.trim();
+  const envEmail = (process.env.ADMIN_EMAIL?.trim() || 'admin@gurules.id').toLowerCase();
+  if (envPass) {
+    const enc = new TextEncoder();
+    const passOk = timingSafeEqualBytes(enc.encode(password), enc.encode(envPass));
+    if (passOk && email === envEmail) {
+      const now = new Date().toISOString();
+      const pub: AdminAccountPublic = {
+        id: 'adm_env',
+        name: 'Super Admin',
+        email: envEmail,
+        source: 'env',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const adminToken = await createAdminSession(res, req, db, pub);
+      res.json({ admin: pub, adminToken });
+      return;
+    }
+  }
+
+  if (db.adminAccount && db.adminAccount.email.toLowerCase() === email) {
+    const valid = await verifyPassword(
+      password,
+      db.adminAccount.passwordHash,
+      db.adminAccount.passwordSalt
+    );
+    if (valid) {
+      const pub: AdminAccountPublic = {
+        id: db.adminAccount.id,
+        name: db.adminAccount.name,
+        email: db.adminAccount.email,
+        source: 'db',
+        createdAt: db.adminAccount.createdAt,
+        updatedAt: db.adminAccount.updatedAt,
+      };
+      const adminToken = await createAdminSession(res, req, db, pub);
+      res.json({ admin: pub, adminToken });
+      return;
+    }
+  }
+
+  res.status(401).json({ error: 'Email atau kata sandi admin salah.' });
+});
+
+app.post('/api/admin/auth/logout', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const token = extractAdminToken({
+    authorization: req.header('authorization'),
+    cookie: req.header('cookie'),
+  });
+  if (token) {
+    const hash = await sha256Hex(token);
+    db.adminSessions = db.adminSessions.filter((s) => s.tokenHash !== hash);
+    saveDb(db);
+  }
+  res.setHeader('Set-Cookie', buildClearAdminCookie(isHttpsReq(req)));
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/auth/password', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Sesi admin tidak valid.' });
+    return;
+  }
+  if (admin.source !== 'db' || !db.adminAccount) {
+    res.status(400).json({
+      error: 'Akun admin ini dikelola lewat environment variable (ADMIN_PASSWORD). Ubah langsung di pengaturan server.',
+    });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+  const newName = sanitizeText(body.name, 60);
+  const newEmail = sanitizeText(body.email, 120).toLowerCase();
+  const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+  const ok = await verifyPassword(
+    currentPassword,
+    db.adminAccount.passwordHash,
+    db.adminAccount.passwordSalt
+  );
+  if (!ok) {
+    res.status(401).json({ error: 'Kata sandi saat ini tidak sesuai.' });
+    return;
+  }
+  if (newName.length >= 2) db.adminAccount.name = newName;
+  if (newEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+    db.adminAccount.email = newEmail;
+  }
+  if (newPassword) {
+    if (newPassword.length < 8 || newPassword.length > 100) {
+      res.status(400).json({ error: 'Kata sandi baru minimal 8 karakter.' });
+      return;
+    }
+    const { hash, salt } = await hashPassword(newPassword);
+    db.adminAccount.passwordHash = hash;
+    db.adminAccount.passwordSalt = salt;
+  }
+  db.adminAccount.updatedAt = new Date().toISOString();
+  for (const s of db.adminSessions) {
+    if (s.adminId === db.adminAccount.id) {
+      s.adminName = db.adminAccount.name;
+      s.adminEmail = db.adminAccount.email;
+    }
+  }
+  saveDb(db);
+  res.json({
+    admin: {
+      id: db.adminAccount.id,
+      name: db.adminAccount.name,
+      email: db.adminAccount.email,
+      source: 'db',
+      createdAt: db.adminAccount.createdAt,
+      updatedAt: db.adminAccount.updatedAt,
+    },
+  });
+});
+
+app.get('/api/admin/overview', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const todayKey = getWibDayKey();
+  const members = buildAdminMemberRecords(db);
+  const invoices = buildAdminInvoiceRecords(db);
+
+  const stats: AdminOverviewStats = {
+    totalMembers: members.length,
+    newMembersToday: members.filter((m) => getWibDayKey(new Date(m.createdAt)) === todayKey).length,
+    totalHomeworkSolved: db.homework.filter((h) => h.status === 'done').length,
+    totalCoinsInCirculation: members.reduce((sum, m) => sum + m.coins, 0),
+    totalPaidCoins: members.reduce((sum, m) => sum + m.paidCoins, 0),
+    totalFreeCoins: members.reduce((sum, m) => sum + m.freeCoins, 0),
+    totalInvoices: invoices.length,
+    paidInvoices: invoices.filter((o) => o.status === 'paid').length,
+    pendingInvoices: invoices.filter((o) => o.status === 'pending').length,
+    expiredOrFailedInvoices: invoices.filter((o) => o.status === 'expired' || o.status === 'failed').length,
+    totalRevenueIdr: invoices.filter((o) => o.status === 'paid').reduce((sum, o) => sum + o.amountIdr, 0),
+    revenueTodayIdr: invoices
+      .filter((o) => o.status === 'paid' && o.paidAt && getWibDayKey(new Date(o.paidAt)) === todayKey)
+      .reduce((sum, o) => sum + o.amountIdr, 0),
+    adClaimsToday: db.adRewardSessions.filter((s) => s.dayKey === todayKey && s.status === 'claimed').length,
+  };
+
+  res.json({
+    stats,
+    recentInvoices: invoices.slice(0, 8),
+    recentMembers: members.slice(0, 8),
+  });
+});
+
+app.get('/api/admin/members', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  res.json({ items: buildAdminMemberRecords(db) });
+});
+
+app.get('/api/admin/members/:id', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const memberId = String(req.params.id || '');
+  const member = buildAdminMemberRecords(db).find((m) => m.id === memberId);
+  if (!member) {
+    res.status(404).json({ error: 'Member tidak ditemukan.' });
+    return;
+  }
+  const transactions = db.coinTransactions
+    .filter((t) => t.studentId === memberId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 40);
+  const invoices = buildAdminInvoiceRecords(db)
+    .filter((o) => o.studentId === memberId)
+    .slice(0, 30);
+  res.json({ member, transactions, invoices });
+});
+
+app.post('/api/admin/members/:id/coins', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const memberId = String(req.params.id || '');
+  const student = db.students.find((s) => s.id === memberId);
+  if (!student) {
+    res.status(404).json({ error: 'Member tidak ditemukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const delta = clampInt(body.delta, -10000, 10000, 0);
+  const bucket = body.bucket === 'paid' ? 'paid' : 'free';
+  const reason = sanitizeText(body.reason, 120) || 'Penyesuaian saldo oleh admin';
+  if (delta === 0) {
+    res.status(400).json({ error: 'Jumlah perubahan koin tidak boleh 0.' });
+    return;
+  }
+
+  const prevPaid = typeof student.paidCoins === 'number' ? Math.max(0, student.paidCoins) : 0;
+  const prevFree =
+    typeof student.freeCoins === 'number'
+      ? Math.max(0, student.freeCoins)
+      : Math.max(0, student.coins - prevPaid);
+
+  let nextPaid = prevPaid;
+  let nextFree = prevFree;
+  if (bucket === 'paid') {
+    nextPaid = Math.max(0, prevPaid + delta);
+  } else {
+    nextFree = Math.max(0, prevFree + delta);
+  }
+  const nextTotal = nextPaid + nextFree;
+  const actualDelta = nextTotal - student.coins;
+  const now = new Date().toISOString();
+
+  student.paidCoins = nextPaid;
+  student.freeCoins = nextFree;
+  student.coins = nextTotal;
+  student.isAdFree = nextPaid > 0;
+  student.updatedAt = now;
+
+  const tx: CoinTransaction = {
+    id: randomId('tx'),
+    studentId: student.id,
+    type: 'admin_adjust',
+    amount: actualDelta,
+    balanceAfter: nextTotal,
+    description: `${reason} (${actualDelta > 0 ? `+${actualDelta}` : actualDelta} Koin ${bucket === 'paid' ? 'Beli' : 'Gratis'})`,
+    createdAt: now,
+  };
+  db.coinTransactions.push(tx);
+  saveDb(db);
+
+  const member = buildAdminMemberRecords(db).find((m) => m.id === memberId);
+  res.json({ member, transaction: tx });
+});
+
+app.post('/api/admin/members/:id/password', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const memberId = String(req.params.id || '');
+  const student = db.students.find((s) => s.id === memberId);
+  if (!student) {
+    res.status(404).json({ error: 'Member tidak ditemukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+  if (newPassword.length < 6 || newPassword.length > 100) {
+    res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' });
+    return;
+  }
+  const { hash, salt } = await hashPassword(newPassword);
+  student.passwordHash = hash;
+  student.passwordSalt = salt;
+  student.sessionTokenHash = null;
+  student.updatedAt = new Date().toISOString();
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/invoices', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  res.json({ items: buildAdminInvoiceRecords(db) });
+});
+
+app.post('/api/admin/invoices/:id/sync', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const orderId = String(req.params.id || '');
+  const order = db.paymentOrders.find((o) => o.id === orderId);
+  if (!order) {
+    res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+    return;
+  }
+  const bpEnv = getEffectiveBinderPayEnv(db);
+  if (order.provider !== 'binderpay' || !isBinderPayConfigured(bpEnv)) {
+    res.status(400).json({ error: 'Sinkronisasi status hanya tersedia untuk invoice BinderPay aktif.' });
+    return;
+  }
+  try {
+    const remoteStatus = await checkBinderPayStatus(bpEnv, {
+      partnerRef: order.partnerRef,
+      externalRef: order.externalRef,
+      paymentMethod: order.paymentMethod,
+      vaNumber: order.vaNumber,
+      vaBank: order.vaBank,
+    });
+    if (remoteStatus === 'paid' && order.status !== 'paid') {
+      settleOrderLocally(db, order);
+    } else if ((remoteStatus === 'expired' || remoteStatus === 'failed') && order.status === 'pending') {
+      order.status = remoteStatus;
+      order.updatedAt = new Date().toISOString();
+      saveDb(db);
+    }
+    const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
+    res.json({ invoice: updated, remoteStatus });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Gagal mengecek status ke BinderPay.',
+    });
+  }
+});
+
+app.post('/api/admin/invoices/:id/status', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const orderId = String(req.params.id || '');
+  const order = db.paymentOrders.find((o) => o.id === orderId);
+  if (!order) {
+    res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const targetStatus = body.status;
+  if (targetStatus !== 'paid' && targetStatus !== 'expired' && targetStatus !== 'failed') {
+    res.status(400).json({ error: 'Status target tidak valid.' });
+    return;
+  }
+  if (order.status === 'paid') {
+    res.status(409).json({ error: 'Invoice yang sudah lunas tidak dapat diubah statusnya.' });
+    return;
+  }
+  if (targetStatus === 'paid') {
+    settleOrderLocally(db, order);
+  } else {
+    order.status = targetStatus;
+    order.updatedAt = new Date().toISOString();
+    saveDb(db);
+  }
+  const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
+  res.json({ invoice: updated });
+});
+
+app.get('/api/admin/settings', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const rawEnv = getRawSettingsEnv();
+  const bpEnv = getEffectiveBinderPayEnv(db);
+  res.json({
+    settings: resolveRuntimeSettings(rawEnv, db.appSettings),
+    secrets: computeAdminSecretStatus(rawEnv, db.appSettings),
+    paymentMode: getPaymentGatewayMode(bpEnv),
+    defaultCallbackPath: '/api/payments/binderpay/webhook',
+  });
+});
+
+app.put('/api/admin/settings', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const admin = await getAuthenticatedAdmin(req, db);
+  if (!admin) {
+    res.status(401).json({ error: 'Akses admin diperlukan.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const next: StoredAppSettings = { ...db.appSettings };
+
+  if (typeof body.appName === 'string' && body.appName.trim()) {
+    next.appName = body.appName.trim().slice(0, 40);
+  }
+  if (body.welcomeBonusCoins !== undefined) {
+    next.welcomeBonusCoins = clampInt(body.welcomeBonusCoins, 0, 1000, WELCOME_BONUS_COINS);
+  }
+  if (body.solveCostCoins !== undefined) {
+    next.solveCostCoins = clampInt(body.solveCostCoins, 1, 100, SOLVE_COST_COINS);
+  }
+  if (body.adRewardCoins !== undefined) {
+    next.adRewardCoins = clampInt(body.adRewardCoins, 1, 20, AD_REWARD_COINS);
+  }
+  if (body.adRewardDailyCap !== undefined) {
+    next.adRewardDailyCap = clampInt(body.adRewardDailyCap, 0, 100, AD_REWARD_DAILY_CAP);
+  }
+  if (body.adRewardCooldownSeconds !== undefined) {
+    next.adRewardCooldownSeconds = clampInt(body.adRewardCooldownSeconds, 0, 3600, AD_REWARD_COOLDOWN_SECONDS);
+  }
+  if (body.adRewardWatchSeconds !== undefined) {
+    next.adRewardWatchSeconds = clampInt(body.adRewardWatchSeconds, 5, 120, AD_REWARD_WATCH_SECONDS);
+  }
+  if (typeof body.adRewardDirectLink === 'string') {
+    next.adRewardDirectLink = isSafeHttpsUrlString(body.adRewardDirectLink);
+  }
+  if (body.binderpayEnv === 'sandbox' || body.binderpayEnv === 'production') {
+    next.binderpayEnv = body.binderpayEnv;
+  }
+  if (typeof body.binderpayPartnerId === 'string') {
+    next.binderpayPartnerId = sanitizeText(body.binderpayPartnerId, 80);
+  }
+  if (typeof body.binderpayVaChannel === 'string') {
+    const ch = body.binderpayVaChannel.trim().toUpperCase();
+    if ((VA_CHANNEL_OPTIONS as readonly string[]).includes(ch)) {
+      next.binderpayVaChannel = ch;
+    }
+  }
+  if (typeof body.binderpayBaseUrl === 'string') {
+    next.binderpayBaseUrl = isSafeHttpsUrlString(body.binderpayBaseUrl);
+  }
+  if (typeof body.binderpayCallbackUrl === 'string') {
+    next.binderpayCallbackUrl = isSafeHttpsUrlString(body.binderpayCallbackUrl);
+  }
+  if (Array.isArray(body.packages)) {
+    next.packages = sanitizePackages(body.packages);
+  }
+
+  // Write-only secrets: update only if explicitly provided, or clear if flag is true
+  if (body.clearBinderpayPrivateKey === true) {
+    delete next.binderpayPrivateKey;
+  } else if (typeof body.binderpayPrivateKey === 'string' && body.binderpayPrivateKey.trim()) {
+    next.binderpayPrivateKey = body.binderpayPrivateKey.trim();
+  }
+
+  if (body.clearBinderpayPublicKey === true) {
+    delete next.binderpayPublicKey;
+  } else if (typeof body.binderpayPublicKey === 'string' && body.binderpayPublicKey.trim()) {
+    next.binderpayPublicKey = body.binderpayPublicKey.trim();
+  }
+
+  if (body.clearAdPostbackSecret === true) {
+    delete next.adPostbackSecret;
+  } else if (typeof body.adPostbackSecret === 'string' && body.adPostbackSecret.trim()) {
+    next.adPostbackSecret = body.adPostbackSecret.trim().slice(0, 200);
+  }
+
+  db.appSettings = next;
+  saveDb(db);
+
+  const rawEnv = getRawSettingsEnv();
+  const bpEnv = getEffectiveBinderPayEnv(db);
+  res.json({
+    settings: resolveRuntimeSettings(rawEnv, db.appSettings),
+    secrets: computeAdminSecretStatus(rawEnv, db.appSettings),
+    paymentMode: getPaymentGatewayMode(bpEnv),
+    defaultCallbackPath: '/api/payments/binderpay/webhook',
+  });
 });
 
 async function startServer() {

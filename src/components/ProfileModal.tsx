@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Coins, LogOut, Phone, X } from 'lucide-react';
+import { ChevronDown, Coins, LogOut, Phone, Shield, X } from 'lucide-react';
 import { formatWhatsAppDisplay } from '../shared/security.ts';
 import { GradePickerModal } from './GradePickerModal.tsx';
 import type { StudentProfile } from '../shared/types.ts';
@@ -10,6 +10,7 @@ interface ProfileModalProps {
   onClose: () => void;
   onSave: (name: string, grade: string) => Promise<void>;
   onOpenCoins: () => void;
+  onOpenAdmin?: () => void;
   onLogout: () => Promise<void>;
 }
 
@@ -19,6 +20,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onClose,
   onSave,
   onOpenCoins,
+  onOpenAdmin,
   onLogout,
 }) => {
   const [name, setName] = useState(student.name);
@@ -176,6 +178,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </button>
             </div>
           </form>
+
+          {onOpenAdmin && (
+            <div className="mt-4 border-t border-[#ECE8DE] pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAdmin();
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+              >
+                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                Buka Panel Admin
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

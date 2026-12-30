@@ -58,7 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_homework_image_key
 CREATE TABLE IF NOT EXISTS coin_transactions (
   id TEXT PRIMARY KEY,
   student_id TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund', 'ad_reward')),
+  type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund', 'ad_reward', 'admin_adjust')),
   amount INTEGER NOT NULL,
   balance_after INTEGER NOT NULL,
   description TEXT NOT NULL,
@@ -118,3 +118,33 @@ CREATE TABLE IF NOT EXISTS ad_reward_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_ad_rewards_student_day
   ON ad_reward_sessions (student_id, day_key, status);
+
+CREATE TABLE IF NOT EXISTS admin_accounts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  password_salt TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  admin_id TEXT NOT NULL,
+  admin_name TEXT NOT NULL,
+  admin_email TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'db',
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires
+  ON admin_sessions (expires_at);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
