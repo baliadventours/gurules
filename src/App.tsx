@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   ImagePlus,
+  PlayCircle,
   Send,
   Sun,
   X,
@@ -19,9 +20,12 @@ import { GradePickerModal } from './components/GradePickerModal.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
+import { RewardedAdModal } from './components/RewardedAdModal.tsx';
 import { SolutionCard } from './components/SolutionCard.tsx';
-import { SOLVE_COST_COINS } from './shared/coins.ts';
+import { AD_REWARD_COINS, SOLVE_COST_COINS } from './shared/coins.ts';
 import type {
+  AdRewardSessionStart,
+  AdRewardStatus,
   CoinTransaction,
   HomeworkInputMode,
   HomeworkSession,
@@ -216,6 +220,9 @@ export function App() {
   const [coinTx, setCoinTx] = useState<CoinTransaction[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'sandbox-preview' | 'binderpay'>('sandbox-preview');
+  const [adRewardStatus, setAdRewardStatus] = useState<AdRewardStatus | null>(null);
+  const [adSession, setAdSession] = useState<AdRewardSessionStart | null>(null);
+  const [adStarting, setAdStarting] = useState(false);
 
   // Profile modal
   const [profileOpen, setProfileOpen] = useState(false);
@@ -236,15 +243,41 @@ export function App() {
   const loadWallet = useCallback(async () => {
     setWalletLoading(true);
     try {
-      const data = await apiRequest<{
-        coins: number;
-        transactions: CoinTransaction[];
-        paymentMode: 'sandbox-preview' | 'binderpay';
-      }>('/api/coins/wallet');
-      setCoinTx(Array.isArray(data.transactions) ? data.transactions : []);
-      if (data.paymentMode) setPaymentMode(data.paymentMode);
-      if (typeof data.coins === 'number') {
-        setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
+      const [walletData, adData] = await Promise.all([
+        apiRequest<{
+          coins: number;
+          freeCoins?: number;
+          paidCoins?: number;
+          isAdFree?: boolean;
+          transactions: CoinTransaction[];
+          paymentMode: 'sandbox-preview' | 'binderpay';
+        }>('/api/coins/wallet'),
+        apiRequest<{ status: AdRewardStatus }>('/api/coins/ad-reward/status').catch(() => null),
+      ]);
+      setCoinTx(Array.isArray(walletData.transactions) ? walletData.transactions : []);
+      if (walletData.paymentMode) setPaymentMode(walletData.paymentMode);
+      if (adData?.status) setAdRewardStatus(adData.status);
+      if (typeof walletData.coins === 'number') {
+        setStudent((prev) =>
+          prev
+            ? {
+                ...prev,
+                coins: walletData.coins,
+                freeCoins:
+                  typeof walletData.freeCoins === 'number'
+                    ? walletData.freeCoins
+                    : prev.freeCoins,
+                paidCoins:
+                  typeof walletData.paidCoins === 'number'
+                    ? walletData.paidCoins
+                    : prev.paidCoins,
+                isAdFree:
+                  typeof walletData.isAdFree === 'boolean'
+                    ? walletData.isAdFree
+                    : prev.isAdFree,
+              }
+            : prev
+        );
       }
     } catch {
       // Soft fail
@@ -386,6 +419,8 @@ export function App() {
     setCurrentSession(null);
     setHistorySessions([]);
     setCoinTx([]);
+    setAdRewardStatus(null);
+    setAdSession(null);
     setNeedsAuth(false);
     setSolveError(null);
     setOpenedFromHistory(false);
@@ -604,6 +639,72 @@ export function App() {
     }
   };
 
+  const handleStartAdReward = useCallback(async () => {
+    setAdStarting(true);
+    try {
+      const session = await apiRequest<AdRewardSessionStart>('/api/coins/ad-reward/start', {
+        method: 'POST',
+      });
+      setAdSession(session);
+    } catch (err) {
+      throw err;
+    } finally {
+      setAdStarting(false);
+    }
+  }, []);
+
+  const handleStartAdFromComposer = useCallback(async () => {
+    setSolveError(null);
+    try {
+      await handleStartAdReward();
+    } catch (err) {
+      setSolveError(
+        err instanceof Error
+          ? err.message
+          : 'Belum bisa membuka iklan sekarang. Coba sebentar lagi ya!'
+      );
+    }
+  }, [handleStartAdReward]);
+
+  const handleClaimAdReward = useCallback(async (sessionId: string) => {
+    const data = await apiRequest<{
+      coins: number;
+      freeCoins: number;
+      paidCoins: number;
+      isAdFree: boolean;
+      transaction: CoinTransaction;
+      status: AdRewardStatus;
+    }>('/api/coins/ad-reward/claim', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId }),
+    });
+    setStudent((prev) =>
+      prev
+        ? {
+            ...prev,
+            coins: data.coins,
+            freeCoins: data.freeCoins,
+            paidCoins: data.paidCoins,
+            isAdFree: data.isAdFree,
+          }
+        : prev
+    );
+    if (data.transaction) {
+      setCoinTx((prev) => [
+        data.transaction,
+        ...prev.filter((t) => t.id !== data.transaction.id),
+      ]);
+    }
+    if (data.status) {
+      setAdRewardStatus(data.status);
+    }
+    setAdSession(null);
+    if (data.coins >= SOLVE_COST_COINS) {
+      setNeedsCoins(false);
+      setSolveError(null);
+    }
+  }, []);
+
   const handleCreateCheckout = useCallback(
     async (packageId: string, method: PaymentMethodId) => {
       const data = await apiRequest<{
@@ -618,7 +719,17 @@ export function App() {
       });
       if (data.paymentMode) setPaymentMode(data.paymentMode);
       if (typeof data.coins === 'number') {
-        setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
+        const added = data.transaction && data.transaction.amount > 0 ? data.transaction.amount : 0;
+        setStudent((prev) =>
+          prev
+            ? {
+                ...prev,
+                coins: data.coins,
+                paidCoins: added > 0 ? (prev.paidCoins ?? 0) + added : prev.paidCoins,
+                isAdFree: added > 0 ? true : prev.isAdFree,
+              }
+            : prev
+        );
       }
       if (data.transaction) {
         setCoinTx((prev) => [data.transaction!, ...prev.filter((t) => t.id !== data.transaction!.id)]);
@@ -637,7 +748,17 @@ export function App() {
       transaction?: CoinTransaction | null;
     }>(`/api/coins/orders/${encodeURIComponent(orderId)}`);
     if (typeof data.coins === 'number') {
-      setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
+      const added = data.transaction && data.transaction.amount > 0 ? data.transaction.amount : 0;
+      setStudent((prev) =>
+        prev
+          ? {
+              ...prev,
+              coins: data.coins,
+              paidCoins: added > 0 ? (prev.paidCoins ?? 0) + added : prev.paidCoins,
+              isAdFree: added > 0 ? true : prev.isAdFree,
+            }
+          : prev
+      );
     }
     if (data.transaction) {
       setCoinTx((prev) => [data.transaction!, ...prev.filter((t) => t.id !== data.transaction!.id)]);
@@ -645,6 +766,12 @@ export function App() {
       setSolveError(null);
     }
     return data;
+  }, []);
+
+  const handleCancelOrder = useCallback(async (orderId: string) => {
+    await apiRequest(`/api/coins/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+    });
   }, []);
 
   const openHistoryTab = () => {
@@ -1052,11 +1179,18 @@ export function App() {
             <CoinShopView
               studentName={student.name}
               coins={student.coins}
+              freeCoins={student.freeCoins}
+              paidCoins={student.paidCoins}
+              isAdFree={student.isAdFree}
               transactions={coinTx}
               loading={walletLoading}
               paymentMode={paymentMode}
+              adRewardStatus={adRewardStatus}
+              adStarting={adStarting}
+              onWatchAd={handleStartAdReward}
               onCreateCheckout={handleCreateCheckout}
               onCheckOrderStatus={handleCheckOrderStatus}
+              onCancelOrder={handleCancelOrder}
               onBackToStudy={() => setActiveView('work')}
             />
           </div>
@@ -1121,14 +1255,27 @@ export function App() {
                     Daftar Ulang
                   </button>
                 ) : needsCoins ? (
-                  <button
-                    type="button"
-                    onClick={openCoinsTab}
-                    className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D97706] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#B45309] whitespace-nowrap shrink-0"
-                  >
-                    <Coins className="h-4 w-4" />
-                    Isi Koin
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!student.isAdFree && (
+                      <button
+                        type="button"
+                        disabled={adStarting}
+                        onClick={handleStartAdFromComposer}
+                        className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#059669] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0"
+                      >
+                        <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                        Koin Gratis (+{AD_REWARD_COINS})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openCoinsTab}
+                      className="playful-press inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D97706] px-3.5 py-1.5 text-sm font-bold text-white hover:bg-[#B45309] whitespace-nowrap shrink-0"
+                    >
+                      <Coins className="h-4 w-4" />
+                      Isi Koin
+                    </button>
+                  </div>
                 ) : null}
               </div>
             )}
@@ -1255,14 +1402,27 @@ export function App() {
                 </div>
 
                 {student.coins < SOLVE_COST_COINS ? (
-                  <button
-                    type="button"
-                    onClick={openCoinsTab}
-                    className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#D97706] px-5 py-2 font-display text-sm text-white hover:bg-[#B45309] whitespace-nowrap shrink-0 sm:text-base"
-                  >
-                    <Coins className="h-4 w-4" />
-                    Isi Koin Dulu
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!student.isAdFree && (
+                      <button
+                        type="button"
+                        disabled={adStarting}
+                        onClick={handleStartAdFromComposer}
+                        className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#059669] px-4 py-2 font-display text-sm text-white hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap shrink-0 sm:text-base"
+                      >
+                        <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                        Koin Gratis (+{AD_REWARD_COINS})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openCoinsTab}
+                      className="playful-press inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#D97706] px-5 py-2 font-display text-sm text-white hover:bg-[#B45309] whitespace-nowrap shrink-0 sm:text-base"
+                    >
+                      <Coins className="h-4 w-4" />
+                      Isi Koin
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="submit"
@@ -1413,6 +1573,18 @@ export function App() {
           onLogout={handleLogout}
         />
       )}
+
+      <RewardedAdModal
+        isOpen={Boolean(adSession)}
+        session={adSession}
+        remainingAfterClaim={
+          adRewardStatus && adSession
+            ? Math.max(0, adRewardStatus.remainingToday - adSession.rewardCoins)
+            : undefined
+        }
+        onClose={() => setAdSession(null)}
+        onClaim={handleClaimAdReward}
+      />
     </div>
   );
 }

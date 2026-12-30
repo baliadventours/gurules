@@ -4,7 +4,12 @@ export type HomeworkInputMode = 'camera' | 'upload' | 'text';
 
 export type PaymentMethodId = 'qris' | 'gopay' | 'dana' | 'ovo' | 'va';
 
-export type CoinTransactionType = 'welcome_bonus' | 'solve_spend' | 'topup' | 'refund';
+export type CoinTransactionType =
+  | 'welcome_bonus'
+  | 'solve_spend'
+  | 'topup'
+  | 'refund'
+  | 'ad_reward';
 
 export interface SubjectOption {
   id: string;
@@ -24,8 +29,31 @@ export interface StudentProfile {
   smkMajor?: string;
   subjects: SubjectOption[];
   coins: number;
+  freeCoins?: number;
+  paidCoins?: number;
+  isAdFree?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdRewardStatus {
+  rewardCoins: number;
+  dailyCap: number;
+  claimedToday: number;
+  remainingToday: number;
+  cooldownSeconds: number;
+  nextClaimAt: string | null;
+  watchSeconds: number;
+  configured: boolean;
+}
+
+export interface AdRewardSessionStart {
+  sessionId: string;
+  rewardCoins: number;
+  watchSeconds: number;
+  expiresAt: string;
+  adUrl: string | null;
+  configured: boolean;
 }
 
 export interface CoinPackage {

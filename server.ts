@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import {
+  buildBinderPayWebhookAck,
+  cancelBinderPayQris,
   checkBinderPayStatus,
   createBinderPayPayment,
   getPaymentGatewayMode,
   isBinderPayConfigured,
+  isBinderPayWebhookConfigured,
   parseBinderPayWebhookPayload,
   verifyBinderPayWebhookSignature,
   type BinderPayEnv,
@@ -19,11 +22,16 @@ import {
   type CloudflareAIEnv,
 } from './src/shared/cloudflareAI.ts';
 import {
+  AD_REWARD_COINS,
+  AD_REWARD_COOLDOWN_SECONDS,
+  AD_REWARD_DAILY_CAP,
+  AD_REWARD_WATCH_SECONDS,
   COIN_PACKAGES,
   FOLLOWUP_COST_COINS,
   SOLVE_COST_COINS,
   WELCOME_BONUS_COINS,
   findCoinPackage,
+  getWibDayKey,
   isValidPaymentMethod,
 } from './src/shared/coins.ts';
 import { resolveCurriculum } from './src/shared/curriculum.ts';
@@ -39,10 +47,13 @@ import {
   randomId,
   sanitizeText,
   sha256Hex,
+  timingSafeEqualBytes,
   validateAndDecodeImageDataUrl,
   verifyPassword,
 } from './src/shared/security.ts';
 import type {
+  AdRewardSessionStart,
+  AdRewardStatus,
   AppHealth,
   CoinTransaction,
   FollowUpEntry,
@@ -63,11 +74,24 @@ interface StoredStudent extends StudentProfile {
   passwordSalt?: string | null;
 }
 
+interface StoredAdRewardSession {
+  id: string;
+  studentId: string;
+  status: 'started' | 'claimed' | 'expired';
+  rewardCoins: number;
+  dayKey: string;
+  providerTxId?: string | null;
+  startedAt: string;
+  expiresAt: string;
+  claimedAt?: string | null;
+}
+
 interface LocalDatabase {
   students: StoredStudent[];
   homework: HomeworkSession[];
   coinTransactions: CoinTransaction[];
   paymentOrders: PaymentOrder[];
+  adRewardSessions: StoredAdRewardSession[];
 }
 
 function ensureStorageDirs(): void {
@@ -77,16 +101,25 @@ function ensureStorageDirs(): void {
 function loadDb(): LocalDatabase {
   ensureStorageDirs();
   if (!fs.existsSync(DB_FILE)) {
-    return { students: [], homework: [], coinTransactions: [], paymentOrders: [] };
+    return { students: [], homework: [], coinTransactions: [], paymentOrders: [], adRewardSessions: [] };
   }
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
     const students = Array.isArray(parsed.students)
-      ? parsed.students.map((s) => ({
-          ...s,
-          coins: typeof s.coins === 'number' ? s.coins : WELCOME_BONUS_COINS,
-        }))
+      ? parsed.students.map((s) => {
+          const coins = typeof s.coins === 'number' ? s.coins : WELCOME_BONUS_COINS;
+          const paidCoins = typeof s.paidCoins === 'number' ? Math.max(0, s.paidCoins) : 0;
+          const freeCoins =
+            typeof s.freeCoins === 'number' ? Math.max(0, s.freeCoins) : Math.max(0, coins - paidCoins);
+          return {
+            ...s,
+            coins,
+            freeCoins,
+            paidCoins,
+            isAdFree: paidCoins > 0,
+          };
+        })
       : [];
     const homework = Array.isArray(parsed.homework)
       ? parsed.homework.map((h) => ({
@@ -99,9 +132,10 @@ function loadDb(): LocalDatabase {
       homework,
       coinTransactions: Array.isArray(parsed.coinTransactions) ? parsed.coinTransactions : [],
       paymentOrders: Array.isArray(parsed.paymentOrders) ? parsed.paymentOrders : [],
+      adRewardSessions: Array.isArray(parsed.adRewardSessions) ? parsed.adRewardSessions : [],
     };
   } catch {
-    return { students: [], homework: [], coinTransactions: [], paymentOrders: [] };
+    return { students: [], homework: [], coinTransactions: [], paymentOrders: [], adRewardSessions: [] };
   }
 }
 
@@ -131,16 +165,75 @@ function getBinderPayEnv(): BinderPayEnv {
     BINDERPAY_CALLBACK_URL: process.env.BINDERPAY_CALLBACK_URL || '',
     BINDERPAY_ENV: process.env.BINDERPAY_ENV || 'sandbox',
     BINDERPAY_CHANNEL_ID: process.env.BINDERPAY_CHANNEL_ID || '',
+    BINDERPAY_VA_CHANNEL: process.env.BINDERPAY_VA_CHANNEL || '',
     BINDERPAY_CREATE_QRIS_PATH: process.env.BINDERPAY_CREATE_QRIS_PATH || '',
     BINDERPAY_CREATE_VA_PATH: process.env.BINDERPAY_CREATE_VA_PATH || '',
     BINDERPAY_STATUS_QRIS_PATH: process.env.BINDERPAY_STATUS_QRIS_PATH || '',
     BINDERPAY_STATUS_VA_PATH: process.env.BINDERPAY_STATUS_VA_PATH || '',
+    BINDERPAY_CANCEL_QRIS_PATH: process.env.BINDERPAY_CANCEL_QRIS_PATH || '',
+  };
+}
+
+function getAdWatchSeconds(): number {
+  const parsed = Number(process.env.AD_REWARD_WATCH_SECONDS);
+  if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 120) {
+    return Math.round(parsed);
+  }
+  return AD_REWARD_WATCH_SECONDS;
+}
+
+function getSafeAdUrl(): string | null {
+  const raw = process.env.AD_REWARD_DIRECT_LINK?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function computeAdRewardStatusLocal(db: LocalDatabase, studentId: string): AdRewardStatus {
+  const dayKey = getWibDayKey();
+  const claimed = db.adRewardSessions
+    .filter((s) => s.studentId === studentId && s.dayKey === dayKey && s.status === 'claimed')
+    .sort((a, b) => (b.claimedAt || '').localeCompare(a.claimedAt || ''));
+
+  const claimedToday = claimed.reduce((sum, s) => sum + (s.rewardCoins || 0), 0);
+  const remainingToday = Math.max(0, AD_REWARD_DAILY_CAP - claimedToday);
+  const lastClaimIso = claimed[0]?.claimedAt ?? null;
+  let nextClaimAt: string | null = null;
+  if (lastClaimIso) {
+    const nextMs = Date.parse(lastClaimIso) + AD_REWARD_COOLDOWN_SECONDS * 1000;
+    if (Number.isFinite(nextMs) && nextMs > Date.now()) {
+      nextClaimAt = new Date(nextMs).toISOString();
+    }
+  }
+  return {
+    rewardCoins: AD_REWARD_COINS,
+    dailyCap: AD_REWARD_DAILY_CAP,
+    claimedToday,
+    remainingToday,
+    cooldownSeconds: AD_REWARD_COOLDOWN_SECONDS,
+    nextClaimAt,
+    watchSeconds: getAdWatchSeconds(),
+    configured: Boolean(getSafeAdUrl()),
   };
 }
 
 function toPublicStudent(s: StoredStudent): StudentProfile {
   const { sessionTokenHash: _omitTok, passwordHash: _omitHash, passwordSalt: _omitSalt, ...pub } = s;
-  return pub;
+  const coins = typeof pub.coins === 'number' ? pub.coins : WELCOME_BONUS_COINS;
+  const paidCoins = typeof pub.paidCoins === 'number' ? Math.max(0, pub.paidCoins) : 0;
+  const freeCoins =
+    typeof pub.freeCoins === 'number' ? Math.max(0, pub.freeCoins) : Math.max(0, coins - paidCoins);
+  return {
+    ...pub,
+    coins,
+    freeCoins,
+    paidCoins,
+    isAdFree: paidCoins > 0,
+  };
 }
 
 function settleOrderLocally(
@@ -160,6 +253,8 @@ function settleOrderLocally(
   order.paidAt = now;
   order.updatedAt = now;
   owner.coins = (typeof owner.coins === 'number' ? owner.coins : 0) + order.coins;
+  owner.paidCoins = (typeof owner.paidCoins === 'number' ? owner.paidCoins : 0) + order.coins;
+  owner.isAdFree = owner.paidCoins > 0;
   owner.updatedAt = now;
   const transaction: CoinTransaction = {
     id: randomId('tx'),
@@ -225,7 +320,7 @@ app.use(
 // Security headers & mutation origin check for API routes (skip external BinderPay webhook)
 app.use('/api', (req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  const isWebhook = req.path === '/payments/binderpay/webhook';
+  const isWebhook = req.path === '/payments/binderpay/webhook' || req.path === '/ads/postback';
   if (!isWebhook && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !checkMutationOrigin(req)) {
     res.status(403).json({ error: 'Permintaan lintas origin tidak diizinkan.' });
     return;
@@ -268,8 +363,12 @@ app.get('/api/coins/wallet', async (req: Request, res: Response) => {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 40);
 
+  const pub = toPublicStudent(student);
   res.json({
-    coins: student.coins,
+    coins: pub.coins,
+    freeCoins: pub.freeCoins,
+    paidCoins: pub.paidCoins,
+    isAdFree: pub.isAdFree,
     transactions,
     paymentMode: getPaymentGatewayMode(getBinderPayEnv()),
   });
@@ -399,6 +498,7 @@ app.get('/api/coins/orders/:id', async (req: Request, res: Response) => {
         externalRef: order.externalRef,
         paymentMethod: order.paymentMethod,
         vaNumber: order.vaNumber,
+        vaBank: order.vaBank,
       });
       if (remoteStatus === 'paid') {
         const settled = settleOrderLocally(db, order);
@@ -416,19 +516,54 @@ app.get('/api/coins/orders/:id', async (req: Request, res: Response) => {
   res.json({ order, coins: currentCoins, transaction: settledTx });
 });
 
+app.post('/api/coins/orders/:id/cancel', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const student = await getAuthenticatedStudent(req, db);
+  if (!student) {
+    res.status(401).json({ error: 'Yuk kenalan & daftar dulu ya!' });
+    return;
+  }
+  const order = db.paymentOrders.find(
+    (o) => o.id === String(req.params.id || '') && o.studentId === student.id
+  );
+  if (!order) {
+    res.status(404).json({ error: 'Pesanan pembayaran tidak ditemukan.' });
+    return;
+  }
+  if (order.status === 'pending') {
+    const bpEnv = getBinderPayEnv();
+    if (order.provider === 'binderpay' && order.paymentMethod !== 'va' && isBinderPayConfigured(bpEnv)) {
+      await cancelBinderPayQris(bpEnv, {
+        partnerRef: order.partnerRef,
+        contractId: order.externalRef,
+        reason: 'Cancelled by student',
+      }).catch(() => {});
+    }
+    order.status = 'expired';
+    order.updatedAt = new Date().toISOString();
+    saveDb(db);
+  }
+  res.json({ order });
+});
+
 app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) => {
   const bpEnv = getBinderPayEnv();
-  if (!isBinderPayConfigured(bpEnv)) {
-    res.status(503).json({ error: 'BinderPay belum dikonfigurasi.' });
+  if (!isBinderPayWebhookConfigured(bpEnv)) {
+    res.status(503).json({
+      responseCode: '5030000',
+      responseMessage: 'Public key webhook BinderPay belum dikonfigurasi.',
+    });
     return;
   }
   const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
   const signature = req.header('x-signature') || req.header('x-binderpay-signature') || null;
   const timestamp = req.header('x-timestamp') || null;
+  const partnerIdHeader = req.header('x-partner-id') || null;
   const valid = await verifyBinderPayWebhookSignature(bpEnv, {
     rawBody,
     signature,
     timestamp,
+    partnerIdHeader,
     requestPath: '/api/payments/binderpay/webhook',
   });
   if (!valid) {
@@ -436,14 +571,18 @@ app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) 
     return;
   }
   const event = parseBinderPayWebhookPayload(rawBody);
-  if (!event || (!event.partnerRef && !event.externalRef)) {
+  if (!event || (!event.partnerRef && !event.externalRef && !event.contractId)) {
     res.status(400).json({ responseCode: '4000000', responseMessage: 'Payload webhook tidak valid.' });
     return;
   }
   const db = loadDb();
-  const order = event.partnerRef
+  let order = event.partnerRef
     ? db.paymentOrders.find((o) => o.partnerRef === event.partnerRef)
-    : db.paymentOrders.find((o) => o.externalRef === event.externalRef);
+    : undefined;
+  if (!order && (event.contractId || event.externalRef)) {
+    const refKey = event.contractId || event.externalRef;
+    order = db.paymentOrders.find((o) => o.externalRef === refKey);
+  }
   if (!order) {
     res.status(404).json({ responseCode: '4040000', responseMessage: 'Order tidak ditemukan.' });
     return;
@@ -459,7 +598,7 @@ app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) 
     order.updatedAt = new Date().toISOString();
     saveDb(db);
   }
-  res.json({ responseCode: '2000000', responseMessage: 'Successful' });
+  res.json(buildBinderPayWebhookAck(event.type));
 });
 
 app.post('/api/coins/topup', async (req: Request, res: Response) => {
@@ -489,6 +628,8 @@ app.post('/api/coins/topup', async (req: Request, res: Response) => {
 
   const now = new Date().toISOString();
   student.coins = (typeof student.coins === 'number' ? student.coins : 0) + pkg.coins;
+  student.paidCoins = (typeof student.paidCoins === 'number' ? student.paidCoins : 0) + pkg.coins;
+  student.isAdFree = student.paidCoins > 0;
   student.updatedAt = now;
 
   const transaction: CoinTransaction = {
@@ -508,6 +649,217 @@ app.post('/api/coins/topup', async (req: Request, res: Response) => {
   saveDb(db);
 
   res.json({ coins: student.coins, transaction, isSandbox: true });
+});
+
+app.get('/api/coins/ad-reward/status', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const student = await getAuthenticatedStudent(req, db);
+  if (!student) {
+    res.status(401).json({ error: 'Yuk kenalan & daftar dulu ya!' });
+    return;
+  }
+  const pub = toPublicStudent(student);
+  res.json({
+    status: computeAdRewardStatusLocal(db, student.id),
+    coins: pub.coins,
+    freeCoins: pub.freeCoins,
+    paidCoins: pub.paidCoins,
+    isAdFree: pub.isAdFree,
+  });
+});
+
+app.post('/api/coins/ad-reward/start', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const student = await getAuthenticatedStudent(req, db);
+  if (!student) {
+    res.status(401).json({ error: 'Yuk kenalan & daftar dulu ya!' });
+    return;
+  }
+  const status = computeAdRewardStatusLocal(db, student.id);
+  if (status.remainingToday < AD_REWARD_COINS) {
+    res.status(429).json({
+      error: `Kuota koin gratis hari ini sudah habis (${AD_REWARD_DAILY_CAP}/${AD_REWARD_DAILY_CAP} Koin). Balik lagi besok atau isi koin biar bebas iklan!`,
+      code: 'AD_DAILY_CAP',
+      status,
+    });
+    return;
+  }
+  if (status.nextClaimAt) {
+    const waitSec = Math.max(1, Math.ceil((Date.parse(status.nextClaimAt) - Date.now()) / 1000));
+    res.status(429).json({
+      error: `Tunggu ${waitSec} detik lagi ya sebelum nonton iklan berikutnya!`,
+      code: 'AD_COOLDOWN',
+      status,
+    });
+    return;
+  }
+
+  const now = new Date();
+  const session: StoredAdRewardSession = {
+    id: randomId('adr'),
+    studentId: student.id,
+    status: 'started',
+    rewardCoins: AD_REWARD_COINS,
+    dayKey: getWibDayKey(now),
+    startedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + 10 * 60 * 1000).toISOString(),
+    claimedAt: null,
+  };
+  db.adRewardSessions.push(session);
+  saveDb(db);
+
+  const adUrl = getSafeAdUrl();
+  const payload: AdRewardSessionStart = {
+    sessionId: session.id,
+    rewardCoins: AD_REWARD_COINS,
+    watchSeconds: status.watchSeconds,
+    expiresAt: session.expiresAt,
+    adUrl,
+    configured: Boolean(adUrl),
+  };
+  res.status(201).json(payload);
+});
+
+app.post('/api/coins/ad-reward/claim', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const student = await getAuthenticatedStudent(req, db);
+  if (!student) {
+    res.status(401).json({ error: 'Yuk kenalan & daftar dulu ya!' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const sessionId = sanitizeText(body.sessionId, 60);
+  const session = db.adRewardSessions.find(
+    (s) => s.id === sessionId && s.studentId === student.id
+  );
+  if (!session || session.status !== 'started') {
+    res.status(400).json({ error: 'Sesi iklan sudah dipakai atau tidak ditemukan.' });
+    return;
+  }
+  const nowMs = Date.now();
+  if (nowMs > Date.parse(session.expiresAt)) {
+    session.status = 'expired';
+    saveDb(db);
+    res.status(400).json({ error: 'Sesi iklan sudah kedaluwarsa. Coba lagi ya!' });
+    return;
+  }
+  const watchSeconds = getAdWatchSeconds();
+  if (nowMs - Date.parse(session.startedAt) < (watchSeconds - 1) * 1000) {
+    res.status(400).json({ error: `Tonton iklannya sampai selesai dulu ya (${watchSeconds} detik)!` });
+    return;
+  }
+  const statusBefore = computeAdRewardStatusLocal(db, student.id);
+  if (statusBefore.remainingToday < session.rewardCoins) {
+    res.status(429).json({
+      error: 'Kuota koin gratis hari ini sudah habis. Balik lagi besok ya!',
+      status: statusBefore,
+    });
+    return;
+  }
+  if (statusBefore.nextClaimAt) {
+    const waitSec = Math.max(1, Math.ceil((Date.parse(statusBefore.nextClaimAt) - nowMs) / 1000));
+    res.status(429).json({
+      error: `Tunggu ${waitSec} detik lagi sebelum klaim berikutnya ya!`,
+      status: statusBefore,
+    });
+    return;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  session.status = 'claimed';
+  session.claimedAt = nowIso;
+  student.coins = (typeof student.coins === 'number' ? student.coins : 0) + session.rewardCoins;
+  student.freeCoins = (typeof student.freeCoins === 'number' ? student.freeCoins : 0) + session.rewardCoins;
+  student.updatedAt = nowIso;
+
+  const transaction: CoinTransaction = {
+    id: randomId('tx'),
+    studentId: student.id,
+    type: 'ad_reward',
+    amount: session.rewardCoins,
+    balanceAfter: student.coins,
+    description: `Koin gratis dari nonton iklan (+${session.rewardCoins} Koin)`,
+    isSandbox: !getSafeAdUrl(),
+    createdAt: nowIso,
+  };
+  db.coinTransactions.push(transaction);
+  saveDb(db);
+
+  res.json({
+    coins: student.coins,
+    freeCoins: student.freeCoins,
+    paidCoins: student.paidCoins ?? 0,
+    isAdFree: (student.paidCoins ?? 0) > 0,
+    transaction,
+    status: computeAdRewardStatusLocal(db, student.id),
+  });
+});
+
+app.post('/api/ads/postback', (req: Request, res: Response) => {
+  const expectedSecret = process.env.AD_POSTBACK_SECRET?.trim();
+  if (!expectedSecret) {
+    res.status(503).json({ error: 'Ad postback belum dikonfigurasi.' });
+    return;
+  }
+  const providedSecret =
+    req.header('x-ad-postback-secret')?.trim() || String(req.query.secret || '').trim();
+  const enc = new TextEncoder();
+  const ok =
+    providedSecret.length > 0 &&
+    timingSafeEqualBytes(enc.encode(providedSecret), enc.encode(expectedSecret));
+  if (!ok) {
+    res.status(401).json({ error: 'Secret tidak valid.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const studentId = sanitizeText(body.studentId ?? req.query.subid, 60);
+  const providerTxId = sanitizeText(body.transactionId ?? req.query.txid, 120);
+  if (!studentId || !providerTxId) {
+    res.status(400).json({ error: 'studentId dan transactionId wajib diisi.' });
+    return;
+  }
+  const db = loadDb();
+  if (db.adRewardSessions.some((s) => s.providerTxId === providerTxId)) {
+    res.json({ ok: true, skipped: 'duplicate' });
+    return;
+  }
+  const statusBefore = computeAdRewardStatusLocal(db, studentId);
+  if (statusBefore.remainingToday < AD_REWARD_COINS) {
+    res.json({ ok: true, skipped: 'daily_cap' });
+    return;
+  }
+  const student = db.students.find((s) => s.id === studentId);
+  if (!student) {
+    res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  db.adRewardSessions.push({
+    id: randomId('adp'),
+    studentId,
+    status: 'claimed',
+    rewardCoins: AD_REWARD_COINS,
+    dayKey: getWibDayKey(),
+    providerTxId,
+    startedAt: nowIso,
+    expiresAt: nowIso,
+    claimedAt: nowIso,
+  });
+  student.coins = (typeof student.coins === 'number' ? student.coins : 0) + AD_REWARD_COINS;
+  student.freeCoins = (typeof student.freeCoins === 'number' ? student.freeCoins : 0) + AD_REWARD_COINS;
+  student.updatedAt = nowIso;
+  db.coinTransactions.push({
+    id: randomId('tx'),
+    studentId,
+    type: 'ad_reward',
+    amount: AD_REWARD_COINS,
+    balanceAfter: student.coins,
+    description: `Koin gratis dari nonton iklan (+${AD_REWARD_COINS} Koin)`,
+    isSandbox: false,
+    createdAt: nowIso,
+  });
+  saveDb(db);
+  res.json({ ok: true, coins: student.coins });
 });
 
 app.post('/api/student/register', async (req: Request, res: Response) => {
@@ -564,6 +916,9 @@ app.post('/api/student/register', async (req: Request, res: Response) => {
       smkMajor: curriculum.smkMajor,
       subjects: curriculum.subjects,
       coins: WELCOME_BONUS_COINS,
+      freeCoins: WELCOME_BONUS_COINS,
+      paidCoins: 0,
+      isAdFree: false,
       sessionTokenHash: tokenHash,
       createdAt: now,
       updatedAt: now,
@@ -767,6 +1122,12 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
   }
 
   const now = new Date().toISOString();
+  const freeAvail = typeof student.freeCoins === 'number' ? Math.max(0, student.freeCoins) : 0;
+  const spentFromFree = Math.min(freeAvail, SOLVE_COST_COINS);
+  const spentFromPaid = Math.max(0, SOLVE_COST_COINS - spentFromFree);
+  student.freeCoins = Math.max(0, freeAvail - spentFromFree);
+  student.paidCoins = Math.max(0, (student.paidCoins ?? 0) - spentFromPaid);
+  student.isAdFree = student.paidCoins > 0;
   student.coins -= SOLVE_COST_COINS;
   student.updatedAt = now;
 
@@ -840,6 +1201,9 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
       const targetStudent = latestDb.students.find((s) => s.id === studentId);
       if (targetStudent && target.coinsSpent > 0) {
         targetStudent.coins += target.coinsSpent;
+        targetStudent.freeCoins =
+          (typeof targetStudent.freeCoins === 'number' ? targetStudent.freeCoins : 0) +
+          target.coinsSpent;
         targetStudent.updatedAt = refundTime;
         latestDb.coinTransactions.push({
           id: randomId('tx'),
@@ -936,6 +1300,9 @@ app.get('/api/homework/:id', async (req: Request, res: Response) => {
       'Proses membaca foto terlalu lama. Tenang, koinmu sudah balik otomatis — coba kirim ulang atau foto lebih dekat ya!';
     if (session.coinsSpent > 0) {
       student.coins += session.coinsSpent;
+      student.freeCoins =
+        (typeof student.freeCoins === 'number' ? student.freeCoins : 0) +
+        session.coinsSpent;
       student.updatedAt = nowIso;
       db.coinTransactions.push({
         id: randomId('tx'),

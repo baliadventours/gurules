@@ -10,23 +10,39 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  PlayCircle,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
 } from 'lucide-react';
 import {
+  AD_REWARD_COINS,
+  AD_REWARD_COOLDOWN_SECONDS,
+  AD_REWARD_DAILY_CAP,
   COIN_PACKAGES,
   PAYMENT_METHODS,
   SOLVE_COST_COINS,
   formatRupiah,
 } from '../shared/coins.ts';
-import type { CoinTransaction, PaymentMethodId, PaymentOrder } from '../shared/types.ts';
+import type {
+  AdRewardStatus,
+  CoinTransaction,
+  PaymentMethodId,
+  PaymentOrder,
+} from '../shared/types.ts';
 
 interface CoinShopViewProps {
   studentName: string;
   coins: number;
+  freeCoins?: number;
+  paidCoins?: number;
+  isAdFree?: boolean;
   transactions: CoinTransaction[];
   loading: boolean;
   paymentMode: 'sandbox-preview' | 'binderpay';
+  adRewardStatus: AdRewardStatus | null;
+  adStarting?: boolean;
+  onWatchAd: () => Promise<void>;
   onCreateCheckout: (
     packageId: string,
     paymentMethod: PaymentMethodId
@@ -41,6 +57,7 @@ interface CoinShopViewProps {
     coins: number;
     transaction?: CoinTransaction | null;
   }>;
+  onCancelOrder?: (orderId: string) => Promise<void>;
   onBackToStudy: () => void;
 }
 
@@ -57,11 +74,18 @@ function isSafeHttpsUrl(raw?: string | null): boolean {
 export const CoinShopView: React.FC<CoinShopViewProps> = ({
   studentName,
   coins,
+  freeCoins,
+  paidCoins,
+  isAdFree,
   transactions,
   loading,
   paymentMode,
+  adRewardStatus,
+  adStarting = false,
+  onWatchAd,
   onCreateCheckout,
   onCheckOrderStatus,
+  onCancelOrder,
   onBackToStudy,
 }) => {
   const [selectedPkgId, setSelectedPkgId] = useState<string>(
@@ -70,14 +94,86 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('qris');
   const [buying, setBuying] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [adErrorMsg, setAdErrorMsg] = useState<string | null>(null);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+  const [orderSecondsLeft, setOrderSecondsLeft] = useState<number | null>(null);
 
   const activePkg =
     COIN_PACKAGES.find((p) => p.id === selectedPkgId) ?? COIN_PACKAGES[0];
+
+  // Live cooldown countdown for next rewarded ad claim
+  useEffect(() => {
+    const nextIso = adRewardStatus?.nextClaimAt;
+    if (!nextIso) {
+      setCooldownLeft(0);
+      return;
+    }
+    const targetMs = Date.parse(nextIso);
+    if (!Number.isFinite(targetMs)) {
+      setCooldownLeft(0);
+      return;
+    }
+    const tick = () => {
+      const diff = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setCooldownLeft(diff);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [adRewardStatus?.nextClaimAt]);
+
+  const rewardCoins = adRewardStatus?.rewardCoins ?? AD_REWARD_COINS;
+  const dailyCap = adRewardStatus?.dailyCap ?? AD_REWARD_DAILY_CAP;
+  const claimedToday = adRewardStatus?.claimedToday ?? 0;
+  const remainingToday = adRewardStatus?.remainingToday ?? dailyCap;
+  const adCooldownRule = adRewardStatus?.cooldownSeconds ?? AD_REWARD_COOLDOWN_SECONDS;
+  const quotaExhausted = remainingToday < rewardCoins;
+  const adProgressPct = Math.min(100, Math.max(0, Math.round((claimedToday / dailyCap) * 100)));
+
+  const displayPaid = typeof paidCoins === 'number' ? Math.max(0, paidCoins) : 0;
+  const displayFree =
+    typeof freeCoins === 'number' ? Math.max(0, freeCoins) : Math.max(0, coins - displayPaid);
+  const showWalletSplit = displayPaid > 0 || displayFree > 0;
+  const adFreeActive = Boolean(isAdFree || displayPaid > 0);
+
+  const handleWatchAdClick = async () => {
+    setAdErrorMsg(null);
+    try {
+      await onWatchAd();
+    } catch (err) {
+      setAdErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Belum bisa membuka iklan sekarang. Coba sebentar lagi ya!'
+      );
+    }
+  };
+
+  // Live expiry countdown for pending BinderPay orders
+  useEffect(() => {
+    const expIso = activeOrder?.expiresAt;
+    if (!activeOrder || activeOrder.status !== 'pending' || !expIso) {
+      setOrderSecondsLeft(null);
+      return;
+    }
+    const targetMs = Date.parse(expIso);
+    if (!Number.isFinite(targetMs)) {
+      setOrderSecondsLeft(null);
+      return;
+    }
+    const tick = () => {
+      setOrderSecondsLeft(Math.max(0, Math.ceil((targetMs - Date.now()) / 1000)));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeOrder?.id, activeOrder?.status, activeOrder?.expiresAt]);
 
   // Generate local scannable QR image whenever a BinderPay QRIS string arrives
   useEffect(() => {
@@ -231,6 +327,21 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
             <p className="mt-1.5 text-xs text-[#526581] sm:text-sm">
               1 soal PR = {SOLVE_COST_COINS} Koin · Tanya lanjutan gratis · Gagal dijawab? Koin otomatis balik!
             </p>
+            {(showWalletSplit || adFreeActive) && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                {showWalletSplit && (
+                  <span className="rounded-xl bg-[#F2F8FF] px-2.5 py-1 font-semibold text-[#1E3A8A] ring-1 ring-[#D9E8F7] tabular-nums">
+                    Koin Beli: {displayPaid} · Koin Gratis: {displayFree}
+                  </span>
+                )}
+                {adFreeActive && (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#ECFDF5] px-2.5 py-1 font-bold text-[#065F46] ring-1 ring-[#A7F3D0]">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                    Bebas Iklan Aktif
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <button
@@ -251,6 +362,12 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
               <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D97706]">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 Menunggu Pembayaran · BinderPay
+                {typeof orderSecondsLeft === 'number' && orderSecondsLeft > 0 && (
+                  <span className="ml-1 font-mono text-[#17253B] tabular-nums">
+                    ({String(Math.floor(orderSecondsLeft / 60)).padStart(2, '0')}:
+                    {String(orderSecondsLeft % 60).padStart(2, '0')})
+                  </span>
+                )}
               </p>
               <h2 className="mt-1 font-display text-xl text-[#17253B] sm:text-2xl">
                 {activeOrder.packageName} (+{activeOrder.coins} Koin)
@@ -265,8 +382,17 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
           </div>
 
           {activeOrder.isSandbox && (
-            <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2 text-xs text-[#92400E] ring-1 ring-[#FDE68A]">
-              Mode sandbox BinderPay aktif. Tidak ada saldo asli yang terpotong.
+            <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
+              Mode sandbox BinderPay aktif (tidak ada saldo asli yang terpotong). Simulasi bayar bisa dicoba lewat{' '}
+              <a
+                href="https://testing.binderpay.id/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold underline"
+              >
+                testing.binderpay.id
+              </a>
+              .
             </div>
           )}
 
@@ -340,17 +466,23 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E6EFFA] pt-4">
             <button
               type="button"
-              onClick={() => {
+              disabled={cancelling}
+              onClick={async () => {
+                if (activeOrder && onCancelOrder) {
+                  setCancelling(true);
+                  await onCancelOrder(activeOrder.id).catch(() => {});
+                  setCancelling(false);
+                }
                 setActiveOrder(null);
                 setErrorMsg(null);
               }}
-              className="playful-press min-h-[44px] rounded-2xl px-4 py-2 text-sm font-bold text-[#526581] hover:bg-[#F1F5F9]"
+              className="playful-press min-h-[44px] rounded-2xl px-4 py-2 text-sm font-bold text-[#526581] hover:bg-[#F1F5F9] disabled:opacity-50"
             >
-              Pilih Paket Lain
+              {cancelling ? 'Membatalkan...' : 'Batalkan & Pilih Paket Lain'}
             </button>
             <button
               type="button"
-              disabled={checking}
+              disabled={checking || cancelling}
               onClick={handleManualCheck}
               className="playful-press inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8] disabled:opacity-50"
             >
@@ -497,6 +629,72 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
         </div>
       )}
 
+      {/* Optional Free Coins via Rewarded Ad card */}
+      <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#059669]">
+              <PlayCircle className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h3 className="font-display text-lg text-[#17253B]">
+                Koin Gratis (Nonton Iklan)
+              </h3>
+              <p className="mt-0.5 text-xs text-[#526581] sm:text-sm">
+                1 iklan = +{rewardCoins} Koin · maks {dailyCap} Koin/hari · jeda {adCooldownRule} detik
+              </p>
+            </div>
+          </div>
+
+          <span className="rounded-xl bg-[#F2F8FF] px-2.5 py-1 text-xs font-bold text-[#1D4ED8] ring-1 ring-[#D9E8F7] tabular-nums whitespace-nowrap shrink-0">
+            {claimedToday}/{dailyCap} Koin hari ini
+          </span>
+        </div>
+
+        <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-[#EAF1FA]">
+          <div
+            className="h-full rounded-full bg-[#059669] transition-all duration-300"
+            style={{ width: `${adProgressPct}%` }}
+          />
+        </div>
+
+        {adFreeActive && (
+          <p className="mt-2.5 text-xs font-semibold text-[#065F46]">
+            Karena kamu punya Koin Beli, tawaran iklan di layar belajar otomatis dimatikan. Opsi ini tetap tersedia kalau kamu mau tambah koin gratis.
+          </p>
+        )}
+
+        {adErrorMsg && (
+          <div
+            className="mt-3 rounded-2xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] ring-1 ring-[#FECACA]"
+            role="alert"
+          >
+            {adErrorMsg}
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-[#526581]">
+            Koin gratis otomatis dipakai lebih dulu saat mengerjakan PR.
+          </p>
+          <button
+            type="button"
+            disabled={adStarting || quotaExhausted || cooldownLeft > 0}
+            onClick={handleWatchAdClick}
+            className="playful-press inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl bg-[#059669] px-5 py-2 font-display text-sm text-white shadow-sm hover:bg-[#047857] disabled:cursor-not-allowed disabled:bg-[#E2E8F0] disabled:text-[#64748B] sm:w-auto whitespace-nowrap shrink-0"
+          >
+            <PlayCircle className="h-4 w-4" aria-hidden="true" />
+            {adStarting
+              ? 'Menyiapkan...'
+              : quotaExhausted
+                ? 'Kuota hari ini habis — balik besok ya!'
+                : cooldownLeft > 0
+                  ? `Tunggu ${cooldownLeft} detik`
+                  : `Tonton Iklan (+${rewardCoins} Koin)`}
+          </button>
+        </div>
+      </div>
+
       {/* Transaction ledger */}
       <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
         <h3 className="font-display text-lg text-[#17253B]">
@@ -530,6 +728,8 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
                     >
                       {tx.type === 'refund' ? (
                         <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      ) : tx.type === 'ad_reward' ? (
+                        <PlayCircle className="h-4 w-4" aria-hidden="true" />
                       ) : isCredit ? (
                         <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
                       ) : (

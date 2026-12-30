@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS students (
   smk_major TEXT DEFAULT '',
   subjects_json TEXT NOT NULL,
   coins INTEGER NOT NULL DEFAULT 10 CHECK (coins >= 0),
+  free_coins INTEGER NOT NULL DEFAULT 10 CHECK (free_coins >= 0),
+  paid_coins INTEGER NOT NULL DEFAULT 0 CHECK (paid_coins >= 0),
   session_token_hash TEXT UNIQUE,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -56,7 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_homework_image_key
 CREATE TABLE IF NOT EXISTS coin_transactions (
   id TEXT PRIMARY KEY,
   student_id TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund')),
+  type TEXT NOT NULL CHECK (type IN ('welcome_bonus', 'solve_spend', 'topup', 'refund', 'ad_reward')),
   amount INTEGER NOT NULL,
   balance_after INTEGER NOT NULL,
   description TEXT NOT NULL,
@@ -100,3 +102,19 @@ CREATE INDEX IF NOT EXISTS idx_payment_orders_student_created
 
 CREATE INDEX IF NOT EXISTS idx_payment_orders_external_ref
   ON payment_orders (external_ref);
+
+CREATE TABLE IF NOT EXISTS ad_reward_sessions (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'started' CHECK (status IN ('started', 'claimed', 'expired')),
+  reward_coins INTEGER NOT NULL CHECK (reward_coins > 0),
+  day_key TEXT NOT NULL,
+  provider_tx_id TEXT UNIQUE,
+  started_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  claimed_at TEXT,
+  FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_ad_rewards_student_day
+  ON ad_reward_sessions (student_id, day_key, status);

@@ -4,6 +4,21 @@ export const WELCOME_BONUS_COINS = 10;
 export const SOLVE_COST_COINS = 2;
 export const FOLLOWUP_COST_COINS = 0;
 
+// Hybrid ad-supported free coin rules (aligned with ~Rp 37-46 AI cost per 2-coin solve)
+export const AD_REWARD_COINS = 1;
+export const AD_REWARD_DAILY_CAP = 4;
+export const AD_REWARD_COOLDOWN_SECONDS = 60;
+export const AD_REWARD_WATCH_SECONDS = 15;
+
+export function getWibDayKey(date = new Date()): string {
+  const wibMs = date.getTime() + 7 * 60 * 60 * 1000;
+  const wib = new Date(wibMs);
+  const y = wib.getUTCFullYear();
+  const m = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(wib.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const COIN_PACKAGES: CoinPackage[] = [
   {
     id: 'pack_santai',
