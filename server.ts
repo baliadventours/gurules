@@ -1268,29 +1268,17 @@ app.post('/api/student/password-reset/request', async (req: Request, res: Respon
     const nowIso = new Date(nowMs).toISOString();
     const expiresAt = new Date(nowMs + PASSWORD_RESET_OTP_TTL_MS).toISOString();
     const runtime = getEffectiveRuntimeSettings(db);
+    const resetId = randomId('rst');
 
-    const sendRes = await sendWautomationMessage(
-      waConfig,
-      whatsapp,
-      buildPasswordResetWhatsAppText(student.name, otpCode, runtime.appName || 'Guru Les')
-    );
-
-    if (!sendRes.ok) {
-      res.status(502).json({
-        error: `Gagal mengirim kode ke WhatsApp (${sendRes.error || 'gangguan gateway'}). Coba lagi sebentar ya.`,
-      });
-      return;
-    }
-
-    // Invalidate older unused reset codes for this student
+    // Invalidate older unused reset codes and persist new OTP BEFORE sending,
+    // so if Wautomation delivers the WA message but responds slowly, the code still works!
     for (const existing of db.passwordResetCodes) {
       if (existing.studentId === student.id && !existing.usedAt) {
         existing.usedAt = nowIso;
       }
     }
-
     db.passwordResetCodes.push({
-      id: randomId('rst'),
+      id: resetId,
       studentId: student.id,
       whatsapp,
       codeHash: otpHash,
@@ -1302,8 +1290,26 @@ app.post('/api/student/password-reset/request', async (req: Request, res: Respon
     });
     saveDb(db);
 
+    const sendRes = await sendWautomationMessage(
+      waConfig,
+      whatsapp,
+      buildPasswordResetWhatsAppText(student.name, otpCode, runtime.appName || 'Guru Les')
+    );
+
+    if (!sendRes.ok && !sendRes.timedOut) {
+      // Genuine gateway rejection: remove the newly created OTP so student isn't rate-limited
+      const latestDb = loadDb();
+      latestDb.passwordResetCodes = latestDb.passwordResetCodes.filter((r) => r.id !== resetId);
+      saveDb(latestDb);
+      res.status(502).json({
+        error: `Gagal mengirim kode ke WhatsApp (${sendRes.error || 'gangguan gateway'}). Coba lagi sebentar ya.`,
+      });
+      return;
+    }
+
     res.json({
       ok: true,
+      deliveryDelayed: Boolean(sendRes.timedOut),
       expiresInSeconds: Math.round(PASSWORD_RESET_OTP_TTL_MS / 1000),
       cooldownSeconds: Math.round(PASSWORD_RESET_COOLDOWN_MS / 1000),
     });
@@ -2374,15 +2380,18 @@ app.post('/api/admin/wautomation/test', async (req: Request, res: Response) => {
     whatsapp,
     `Tes koneksi WhatsApp dari *${runtime.appName || 'Guru Les'}* berhasil! Integrasi Wautomation siap digunakan untuk reset kata sandi siswa.`
   );
-  if (!result.ok) {
+  if (!result.ok && !result.timedOut) {
     res.status(502).json({ error: result.error || 'Gagal mengirim pesan tes ke Wautomation.' });
     return;
   }
   res.json({
     ok: true,
     to: whatsapp,
+    timedOut: Boolean(result.timedOut),
     messageId: result.messageId ?? null,
-    message: `Pesan tes WhatsApp berhasil dikirim ke ${whatsapp}.`,
+    message: result.timedOut
+      ? `Permintaan terkirim ke Wautomation (${whatsapp}), namun server lambat merespons. Cek WhatsApp kamu ya!`
+      : `Pesan tes WhatsApp berhasil dikirim ke ${whatsapp}.`,
   });
 });
 

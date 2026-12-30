@@ -132,6 +132,7 @@ export interface WautomationSendResult {
   ok: boolean;
   status: number;
   messageId?: string;
+  timedOut?: boolean;
   error?: string;
 }
 
@@ -161,7 +162,7 @@ export async function sendWautomationMessage(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  const timer = setTimeout(() => controller.abort(), 35_000);
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -204,7 +205,12 @@ export async function sendWautomationMessage(
     return { ok: true, status: res.status, messageId };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      return { ok: false, status: 504, error: 'Koneksi ke server Wautomation timeout.' };
+      return {
+        ok: false,
+        status: 504,
+        timedOut: true,
+        error: 'Koneksi ke server Wautomation timeout.',
+      };
     }
     return {
       ok: false,
