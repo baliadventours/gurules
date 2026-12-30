@@ -1,3 +1,4 @@
+import { parseRawAnswerToHomeworkAnswer } from './cleanAnswer.ts';
 import { formatReadableMath } from './formatMath.ts';
 import type { FollowUpEntry, HomeworkAnswer, StudentProfile } from './types.ts';
 
@@ -45,135 +46,12 @@ function extractTextFromCfResponse(payload: unknown): string {
   return '';
 }
 
-function extractJsonBlock(rawText: string): Record<string, unknown> | null {
-  const trimmed = rawText.trim();
-  const candidates: string[] = [trimmed];
-
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch) candidates.unshift(fenceMatch[1].trim());
-
-  const firstBrace = trimmed.indexOf('{');
-  const lastBrace = trimmed.lastIndexOf('}');
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
-  }
-
-  for (const candidate of candidates) {
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      // Try next candidate
-    }
-  }
-  return null;
-}
-
 function normalizeAnswer(
   rawText: string,
   subject: string,
   fallbackQuestion: string
 ): HomeworkAnswer {
-  const parsed = extractJsonBlock(rawText);
-  if (parsed) {
-    const stepsRaw = Array.isArray(parsed.steps) ? parsed.steps : [];
-    const steps = stepsRaw
-      .map((item, idx) => {
-        if (typeof item === 'string') {
-          return { stepNumber: idx + 1, title: `Langkah ${idx + 1}`, explanation: item };
-        }
-        if (item && typeof item === 'object') {
-          const s = item as Record<string, unknown>;
-          return {
-            stepNumber: Number(s.stepNumber) || idx + 1,
-            title: formatReadableMath(String(s.title || `Langkah ${idx + 1}`).trim()),
-            explanation: formatReadableMath(String(s.explanation || '').trim()),
-          };
-        }
-        return null;
-      })
-      .filter((s): s is { stepNumber: number; title: string; explanation: string } =>
-        Boolean(s && s.explanation)
-      );
-
-    const formulas = Array.isArray(parsed.formulas)
-      ? parsed.formulas.map((f) => formatReadableMath(String(f).trim())).filter(Boolean)
-      : [];
-
-    const given = Array.isArray(parsed.given)
-      ? parsed.given.map((g) => formatReadableMath(String(g).trim())).filter(Boolean)
-      : typeof parsed.given === 'string'
-        ? parsed.given
-            .split(/\n|;/)
-            .map((g) => formatReadableMath(g.replace(/^[-•*]\s*/, '').trim()))
-            .filter(Boolean)
-        : [];
-
-    const asked =
-      typeof parsed.asked === 'string' ? formatReadableMath(parsed.asked.trim()) : '';
-
-    let practice: HomeworkAnswer['practice'] = undefined;
-    if (parsed.practice && typeof parsed.practice === 'object') {
-      const p = parsed.practice as Record<string, unknown>;
-      const options = Array.isArray(p.options)
-        ? p.options.map((o) => formatReadableMath(String(o).trim())).filter(Boolean)
-        : [];
-      if (p.question && options.length >= 2 && p.correctAnswer) {
-        practice = {
-          question: formatReadableMath(String(p.question).trim()),
-          options: options.slice(0, 4),
-          correctAnswer: formatReadableMath(String(p.correctAnswer).trim()),
-          explanation: formatReadableMath(String(p.explanation || '').trim()),
-        };
-      }
-    }
-
-    return {
-      detectedQuestion: formatReadableMath(
-        String(parsed.detectedQuestion || fallbackQuestion || 'Soal dari foto kamu').trim()
-      ),
-      subject: String(parsed.subject || subject).trim(),
-      shortAnswer: formatReadableMath(
-        String(parsed.shortAnswer || 'Yuk cek langkah penyelesaiannya di bawah ya!').trim()
-      ),
-      conceptSummary: formatReadableMath(String(parsed.conceptSummary || '').trim()),
-      given,
-      asked,
-      formulas,
-      steps:
-        steps.length > 0
-          ? steps
-          : [{ stepNumber: 1, title: 'Cara Ngerjainnya', explanation: formatReadableMath(rawText.trim()) }],
-      tutorTip: formatReadableMath(
-        String(
-          parsed.tutorTip || 'Coba tutup dulu jawabannya terus tes kerjain ulang — dijamin langsung nempel!'
-        ).trim()
-      ),
-      practice,
-    };
-  }
-
-  const cleaned = formatReadableMath(rawText.trim());
-  const paragraphs = cleaned
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  return {
-    detectedQuestion: formatReadableMath(fallbackQuestion || 'Soal dari foto yang kamu kirim'),
-    subject,
-    shortAnswer: paragraphs[0]?.slice(0, 220) || 'Pembahasannya udah siap di bawah ya!',
-    conceptSummary: '',
-    formulas: [],
-    steps: paragraphs.map((p, i) => ({
-      stepNumber: i + 1,
-      title: `Langkah ${i + 1}`,
-      explanation: p,
-    })),
-    tutorTip: 'Masih ada step yang bikin garuk kepala? Langsung tanya aja di kolom bawah, gratis kok!',
-  };
+  return parseRawAnswerToHomeworkAnswer(rawText, subject, fallbackQuestion);
 }
 
 function buildSystemPrompt(student: StudentProfile, subject: string): string {
@@ -182,26 +60,26 @@ function buildSystemPrompt(student: StudentProfile, subject: string): string {
     `Profil siswa: ${student.gradeLabel} (Kurikulum Merdeka, ${student.fase}).`,
     `Mata pelajaran: ${subject}.`,
     `ATURAN AKURASI & FORMAT (WAJIB):`,
-    `1. Hitung dan verifikasi dulu jawaban yang 100% BENAR secara matematis/konsep (periksa tanda negatif/positif, perkalian, dan pangkat dengan sangat teliti).`,
+    `1. Hitung dan verifikasi dulu jawaban yang 100% BENAR secara matematis/konsep (periksa tanda negatif/positif, substitusi, perkalian, dan pangkat dengan sangat teliti). Kerjakan perhitungan di "steps" dulu, baru salin hasil akhirnya ke "shortAnswer".`,
     `2. Jika soal berupa pilihan ganda (a/b/c/d/e), cocokkan hasil hitunganmu SECARA KETAT dengan isi opsi yang tertulis di soal. DILARANG KERAS mengarang atau mengubah isi opsi! Jika ternyata TIDAK ADA opsi yang cocok karena salah ketik/typo pada soal, tulis jawaban matematis yang benar di shortAnswer lalu jelaskan dengan jujur bahwa ada typo pada pilihan soal.`,
     `3. Jika di foto ada lebih dari 1 nomor soal dan siswa tidak menyebut nomor tertentu, kerjakan soal utama yang paling lengkap terlihat lalu sebutkan singkat di tutorTip jika ada soal lain.`,
-    `4. DILARANG memakai simbol LaTeX seperti $, $$, \\frac, \\times, ^2. Selalu tulis matematika dengan Unicode rapi yang langsung enak dibaca: ², ³, ×, ÷, √, ±, ≤, ≥, ≠ (contoh: (-2y - 3)² = 4y² + 12y + 9).`,
+    `4. DILARANG memakai simbol LaTeX seperti $, $$, \\frac, \\times, ^2 dan DILARANG memakai tanda kutip ganda (") di dalam teks penjelasan kecuali untuk sintaks JSON. Selalu tulis matematika dengan Unicode rapi: ², ³, ×, ÷, √, ±, ≤, ≥, ≠.`,
     `5. Pakai bahasa Indonesia santai, ringan, mudah dipahami anak sekolah, dan susun pengerjaan rapi seperti buku tugas: selalu isi "given" (Diketahui), "asked" (Ditanya), dan "steps" (Dijawab, 3-4 langkah perhitungan runtut dari substitusi sampai hasil akhir).`,
-    `Kembalikan HANYA JSON valid (tanpa teks lain di luar JSON):`,
+    `6. Kembalikan HANYA 1 objek JSON valid satu baris/bersih tanpa markdown code fence (\`\`\`), tanpa trailing comma, tanpa teks pengantar/penutup di luar JSON:`,
     `{`,
-    `  "detectedQuestion": "teks soal lengkap yang dibahas termasuk opsi jika ada (bersih tanpa simbol $)",`,
+    `  "detectedQuestion": "teks soal lengkap yang dibahas termasuk opsi jika ada",`,
     `  "subject": "${subject}",`,
-    `  "shortAnswer": "jawaban akhir yang akurat & langsung ketemu (tanpa simbol $)",`,
-    `  "conceptSummary": "1 kalimat santai inti materinya",`,
-    `  "given": ["poin info atau nilai yang diketahui dari soal (contoh: a = -2y)", "poin lainnya jika ada"],`,
+    `  "given": ["poin info atau nilai yang diketahui dari soal", "poin lainnya jika ada"],`,
     `  "asked": "apa yang ditanyakan soal secara singkat",`,
     `  "formulas": ["rumus kunci dengan simbol Unicode rapi"],`,
     `  "steps": [`,
     `    { "stepNumber": 1, "title": "judul singkat langkah", "explanation": "penjelasan & hitungan runtut, ringan, dan akurat" }`,
     `  ],`,
+    `  "shortAnswer": "jawaban akhir yang SUDAH diverifikasi dari langkah terakhir di steps",`,
+    `  "conceptSummary": "1 kalimat santai inti materinya",`,
     `  "tutorTip": "1 trik singkat biar gampang ingat",`,
     `  "practice": {`,
-    `    "question": "1 soal latihan singkat mirip (tanpa simbol $)",`,
+    `    "question": "1 soal latihan singkat mirip",`,
     `    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],`,
     `    "correctAnswer": "A. ...",`,
     `    "explanation": "1 kalimat alasan opsi benar"`,
@@ -573,7 +451,7 @@ export async function solveHomeworkWithCloudflareAI(
         ],
         {
           isVision: false,
-          maxTokens: 1100,
+          maxTokens: 1500,
           temperature: 0.1,
         }
       );
@@ -605,7 +483,7 @@ export async function solveHomeworkWithCloudflareAI(
         ],
         {
           isVision: true,
-          maxTokens: 900,
+          maxTokens: 1400,
           temperature: 0.1,
         }
       );
@@ -630,8 +508,8 @@ export async function solveHomeworkWithCloudflareAI(
     ],
     {
       isVision: false,
-      maxTokens: 1100,
-      temperature: 0.15,
+      maxTokens: 1500,
+      temperature: 0.1,
     }
   );
 

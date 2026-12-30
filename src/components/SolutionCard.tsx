@@ -11,6 +11,7 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
+import { cleanHomeworkAnswer } from '../shared/cleanAnswer.ts';
 import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession, StudentProfile } from '../shared/types.ts';
 
@@ -39,7 +40,9 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
   const [photoZoomOpen, setPhotoZoomOpen] = useState(false);
   const [questionExpanded, setQuestionExpanded] = useState(true);
 
-  const answer = session.answer;
+  const answer = session.answer
+    ? cleanHomeworkAnswer(session.answer, session.subject, session.questionText)
+    : null;
   if (!answer) {
     return (
       <div className="rounded-[28px] bg-white p-6 shadow-[0_8px_28px_-10px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-8">

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { BookOpen, FileText, Trash2 } from 'lucide-react';
+import { cleanHomeworkAnswer } from '../shared/cleanAnswer.ts';
 import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession } from '../shared/types.ts';
 
@@ -132,8 +133,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       ) : (
         <div className="divide-y divide-[#E6EFFA] overflow-hidden rounded-3xl bg-white shadow-[0_8px_24px_-12px_rgba(37,99,235,0.1)] ring-1 ring-[#D9E8F7]">
           {sessions.map((item) => {
+            const cleanedAnswer = item.answer
+              ? cleanHomeworkAnswer(item.answer, item.subject, item.questionText)
+              : null;
             const previewText = formatReadableMath(
-              item.answer?.detectedQuestion ||
+              cleanedAnswer?.detectedQuestion ||
                 item.questionText ||
                 'Soal dari foto yang dikirim'
             );
@@ -162,9 +166,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   <p className="mt-0.5 truncate font-display text-base text-[#17253B]">
                     {previewText}
                   </p>
-                  {item.answer?.shortAnswer && (
+                  {cleanedAnswer?.shortAnswer && (
                     <p className="mt-0.5 truncate text-sm font-medium text-[#1D4ED8]">
-                      {formatReadableMath(item.answer.shortAnswer)}
+                      {formatReadableMath(cleanedAnswer.shortAnswer)}
                     </p>
                   )}
                 </div>
