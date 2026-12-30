@@ -3365,7 +3365,7 @@ export default {
         const admin = await getAuthenticatedAdmin(request, env);
         if (!admin) return jsonResponse({ error: 'Akses admin diperlukan.' }, 401);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        const whatsapp = normalizeWhatsApp(body.whatsapp ?? body.to);
         if (!whatsapp) {
           return jsonResponse(
             { error: 'Nomor WhatsApp tujuan tidak valid. Contoh: 081234567890' },
@@ -3392,7 +3392,12 @@ export default {
             502
           );
         }
-        return jsonResponse({ ok: true, messageId: result.messageId ?? null });
+        return jsonResponse({
+          ok: true,
+          to: whatsapp,
+          messageId: result.messageId ?? null,
+          message: `Pesan tes WhatsApp berhasil dikirim ke ${whatsapp}.`,
+        });
       }
 
       return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);

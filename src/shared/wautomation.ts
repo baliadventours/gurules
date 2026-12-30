@@ -176,19 +176,30 @@ export async function sendWautomationMessage(
 
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      const errorObj =
+        body.error && typeof body.error === 'object'
+          ? (body.error as Record<string, unknown>)
+          : null;
       const msg =
         (typeof body.error === 'string' && body.error) ||
+        (errorObj && typeof errorObj.message === 'string' && errorObj.message) ||
         (typeof body.message === 'string' && body.message) ||
         `Wautomation merespons HTTP ${res.status}`;
       return { ok: false, status: res.status, error: msg };
     }
 
+    const dataObj =
+      body.data && typeof body.data === 'object'
+        ? (body.data as Record<string, unknown>)
+        : null;
     const messageId =
       typeof body.id === 'string'
         ? body.id
         : typeof body.message_id === 'string'
           ? body.message_id
-          : undefined;
+          : dataObj && typeof dataObj.id === 'string'
+            ? dataObj.id
+            : undefined;
 
     return { ok: true, status: res.status, messageId };
   } catch (err) {

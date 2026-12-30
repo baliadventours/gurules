@@ -221,6 +221,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [clearWautomationKey, setClearWautomationKey] = useState(false);
   const [testWaNumber, setTestWaNumber] = useState('');
   const [testWaSending, setTestWaSending] = useState(false);
+  const [testWaFeedback, setTestWaFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   // Account settings form
   const [acctName, setAcctName] = useState('');
@@ -638,24 +642,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleTestWautomation = async () => {
     const trimmed = testWaNumber.trim();
     if (!trimmed) {
-      showToast('error', 'Masukkan nomor WhatsApp tujuan terlebih dahulu.');
+      const msg = 'Masukkan nomor WhatsApp tujuan terlebih dahulu (contoh: 081234567890).';
+      setTestWaFeedback({ kind: 'error', message: msg });
+      showToast('error', msg);
       return;
     }
+    setTestWaFeedback(null);
     setTestWaSending(true);
     try {
-      const res = await adminFetch<{ ok: boolean; to: string; message?: string }>(
+      const res = await adminFetch<{ ok: boolean; to?: string; message?: string }>(
         '/api/admin/wautomation/test',
         {
           method: 'POST',
-          body: JSON.stringify({ to: trimmed }),
+          body: JSON.stringify({ whatsapp: trimmed }),
         }
       );
-      showToast('success', res.message || `Pesan tes berhasil dikirim ke ${res.to}.`);
+      const okMsg = res.message || `Pesan tes berhasil dikirim ke ${res.to || trimmed}.`;
+      setTestWaFeedback({ kind: 'success', message: okMsg });
+      showToast('success', okMsg);
     } catch (err) {
-      showToast(
-        'error',
-        err instanceof Error ? err.message : 'Gagal mengirim pesan tes WhatsApp.'
-      );
+      const errMsg =
+        err instanceof Error ? err.message : 'Gagal mengirim pesan tes WhatsApp.';
+      setTestWaFeedback({ kind: 'error', message: errMsg });
+      showToast('error', errMsg);
     } finally {
       setTestWaSending(false);
     }
@@ -2234,6 +2243,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {testWaSending ? 'Mengirim...' : 'Kirim Pesan Tes'}
                               </button>
                             </div>
+                            {testWaFeedback && (
+                              <div
+                                className={`mt-3 max-w-lg rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
+                                  testWaFeedback.kind === 'success'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                                }`}
+                                role="status"
+                              >
+                                {testWaFeedback.message}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </section>

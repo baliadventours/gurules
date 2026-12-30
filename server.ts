@@ -2358,7 +2358,7 @@ app.post('/api/admin/wautomation/test', async (req: Request, res: Response) => {
     return;
   }
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const whatsapp = normalizeWhatsApp(body.whatsapp);
+  const whatsapp = normalizeWhatsApp(body.whatsapp ?? body.to);
   if (!whatsapp) {
     res.status(400).json({ error: 'Nomor WhatsApp tujuan tidak valid. Contoh: 081234567890' });
     return;
@@ -2378,7 +2378,12 @@ app.post('/api/admin/wautomation/test', async (req: Request, res: Response) => {
     res.status(502).json({ error: result.error || 'Gagal mengirim pesan tes ke Wautomation.' });
     return;
   }
-  res.json({ ok: true, messageId: result.messageId ?? null });
+  res.json({
+    ok: true,
+    to: whatsapp,
+    messageId: result.messageId ?? null,
+    message: `Pesan tes WhatsApp berhasil dikirim ke ${whatsapp}.`,
+  });
 });
 
 async function startServer() {
