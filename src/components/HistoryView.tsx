@@ -3,6 +3,7 @@ import { BookOpen, FileText, Trash2 } from 'lucide-react';
 import { cleanHomeworkAnswer } from '../shared/cleanAnswer.ts';
 import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession } from '../shared/types.ts';
+import { SecureImage } from './SecureImage.tsx';
 
 interface HistoryViewProps {
   studentName: string;
@@ -33,12 +34,11 @@ const HistoryThumbnail: React.FC<{ imageUrl?: string | null; subject: string }> 
   }
 
   return (
-    <img
+    <SecureImage
       src={safeSrc}
       alt={`Foto soal ${subject}`}
-      referrerPolicy="no-referrer"
       className="h-16 w-16 shrink-0 rounded-2xl bg-[#FFF7ED] object-cover ring-1 ring-[#FED7AA]"
-      onError={() => setBroken(true)}
+      onBroken={() => setBroken(true)}
     />
   );
 };

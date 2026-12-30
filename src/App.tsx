@@ -17,6 +17,7 @@ import { CoinShopView } from './components/CoinShopView.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
 import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
+import { PublicLegalPage, type PublicLegalSection } from './components/PublicLegalPage.tsx';
 import { RewardedAdModal } from './components/RewardedAdModal.tsx';
 import { SolutionCard } from './components/SolutionCard.tsx';
 import {
@@ -26,6 +27,12 @@ import {
   type PasswordResetConfirmPayload,
   type RegisterPayload,
 } from './components/StudentAuthView.tsx';
+import {
+  captureNativePhoto,
+  initNativeMobileShell,
+  isNativeMobileApp,
+  resolveApiUrl,
+} from './lib/mobile.ts';
 import {
   AD_REWARD_COINS,
   COIN_PACKAGES,
@@ -51,6 +58,14 @@ type WorkStep = 'compose' | 'processing' | 'result';
 
 const ONBOARDING_ILLUSTRATION = '/assets/aistudio/image_161cbfa6.png';
 const SESSION_TOKEN_STORAGE_KEY = 'pr_pintar_session_token';
+
+function getPublicLegalRoute(pathname: string): PublicLegalSection | null {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/privacy') return 'privacy';
+  if (clean === '/terms') return 'terms';
+  if (clean === '/delete-account') return 'delete-account';
+  return null;
+}
 
 function getStoredSessionToken(): string | null {
   try {
@@ -99,14 +114,16 @@ async function apiRequest<T>(
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const bearerToken = getStoredSessionToken();
+  const isNative = isNativeMobileApp();
 
   let res: Response;
   try {
-    res = await fetch(url, {
-      credentials: 'same-origin',
+    res = await fetch(resolveApiUrl(url), {
+      credentials: isNative ? 'omit' : 'same-origin',
       ...fetchInit,
       signal: fetchInit.signal ?? controller.signal,
       headers: {
+        'X-Requested-With': 'XMLHttpRequest',
         ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
         ...(fetchInit.body ? { 'Content-Type': 'application/json' } : {}),
         ...(fetchInit.headers ?? {}),
@@ -185,6 +202,9 @@ export function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.location.pathname.startsWith('/admin') : false
   );
+  const [publicLegalSection, setPublicLegalSection] = useState<PublicLegalSection | null>(() =>
+    typeof window !== 'undefined' ? getPublicLegalRoute(window.location.pathname) : null
+  );
   const [appName, setAppName] = useState('Guru Les');
   const [coinPackages, setCoinPackages] = useState<CoinPackage[]>(COIN_PACKAGES);
   const [solveCostCoins, setSolveCostCoins] = useState<number>(SOLVE_COST_COINS);
@@ -245,12 +265,77 @@ export function App() {
     setIsAdminRoute(false);
   }, []);
 
+  const navigatePublicLegalSection = useCallback((next: PublicLegalSection) => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/${next}`);
+    }
+    setPublicLegalSection(next);
+  }, []);
+
+  const closePublicLegalPage = useCallback(() => {
+    if (typeof window !== 'undefined' && getPublicLegalRoute(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+    setPublicLegalSection(null);
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       setIsAdminRoute(window.location.pathname.startsWith('/admin'));
+      setPublicLegalSection(getPublicLegalRoute(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Native iOS/Android shell setup (StatusBar, SplashScreen, Android hardware Back button)
+  const androidBackHandlerRef = useRef<() => boolean>(() => false);
+  androidBackHandlerRef.current = () => {
+    if (publicLegalSection) {
+      closePublicLegalPage();
+      return true;
+    }
+    if (cropSource) {
+      setCropSource(null);
+      return true;
+    }
+    if (cameraOpen) {
+      setCameraOpen(false);
+      return true;
+    }
+    if (adSession) {
+      setAdSession(null);
+      return true;
+    }
+    if (profileOpen) {
+      setProfileOpen(false);
+      return true;
+    }
+    if (activeView !== 'work') {
+      setActiveView('work');
+      return true;
+    }
+    if (workStep === 'result') {
+      setWorkStep('compose');
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let active = true;
+    void initNativeMobileShell(() => androidBackHandlerRef.current()).then((fn) => {
+      if (active) {
+        cleanup = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      active = false;
+      cleanup?.();
+    };
   }, []);
 
   const loadRuntimeConfig = useCallback(async () => {
@@ -563,6 +648,40 @@ export function App() {
     }
   };
 
+  const handleNativePhotoPick = async (source: 'camera' | 'gallery') => {
+    setInputError(null);
+    setImageCompressing(true);
+    try {
+      const dataUrl = await captureNativePhoto(source);
+      if (dataUrl) {
+        setImageDataUrl(dataUrl);
+        setCropSource(dataUrl);
+        setInputMode(source === 'camera' ? 'camera' : 'upload');
+      }
+    } catch (err) {
+      setInputError(err instanceof Error ? err.message : 'Gagal mengambil foto soal.');
+    } finally {
+      setImageCompressing(false);
+    }
+  };
+
+  const handleCameraTrigger = () => {
+    if (isNativeMobileApp()) {
+      void handleNativePhotoPick('camera');
+      return;
+    }
+    setInputMode('camera');
+    setCameraOpen(true);
+  };
+
+  const handleGalleryTrigger = () => {
+    if (isNativeMobileApp()) {
+      void handleNativePhotoPick('gallery');
+      return;
+    }
+    uploadInputRef.current?.click();
+  };
+
   const handleSolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!student || !activeSubject || imageCompressing) return;
@@ -852,8 +971,7 @@ export function App() {
     setInputError(null);
     setSolveError(null);
     setOpenedFromHistory(false);
-    setInputMode('camera');
-    setCameraOpen(true);
+    handleCameraTrigger();
   };
 
   const dockActiveTab: DockTab = profileOpen
@@ -869,6 +987,17 @@ export function App() {
     !student ||
     showRegistrationWelcome ||
     (activeView === 'work' && (workStep === 'compose' || workStep === 'processing'));
+
+  if (publicLegalSection) {
+    return (
+      <PublicLegalPage
+        section={publicLegalSection}
+        appName={appName}
+        onNavigateSection={navigatePublicLegalSection}
+        onBackToApp={closePublicLegalPage}
+      />
+    );
+  }
 
   if (isAdminRoute) {
     return (
@@ -887,7 +1016,7 @@ export function App() {
   return (
     <div className="sky-daylight-canvas flex h-[100dvh] flex-col overflow-hidden text-[#182233]">
       {/* Top bar */}
-      <header className="z-30 shrink-0 border-b border-[#F3DFC8]/80 bg-[#FFFDF9]/90 backdrop-blur-md">
+      <header className="z-30 shrink-0 border-b border-[#F3DFC8]/80 bg-[#FFFDF9]/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
@@ -1233,11 +1362,9 @@ export function App() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setInputMode('camera');
-                      setCameraOpen(true);
-                    }}
-                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#F97316] hover:bg-[#FFF7ED] hover:text-[#C2410C] whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={handleCameraTrigger}
+                    disabled={imageCompressing}
+                    className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#F97316] hover:bg-[#FFF7ED] hover:text-[#C2410C] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Camera className="h-4 w-4 text-[#F97316]" aria-hidden="true" />
                     Foto
@@ -1245,7 +1372,7 @@ export function App() {
 
                   <button
                     type="button"
-                    onClick={() => uploadInputRef.current?.click()}
+                    onClick={handleGalleryTrigger}
                     disabled={imageCompressing}
                     className="playful-press inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#F3DFC8] bg-[#FFFBF7] px-3.5 py-2 text-sm font-bold text-[#182233] hover:border-[#F97316] hover:bg-[#FFF7ED] hover:text-[#C2410C] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                   >

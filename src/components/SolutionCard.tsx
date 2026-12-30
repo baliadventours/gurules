@@ -14,6 +14,7 @@ import {
 import { cleanHomeworkAnswer } from '../shared/cleanAnswer.ts';
 import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession, StudentProfile } from '../shared/types.ts';
+import { SecureImage } from './SecureImage.tsx';
 
 interface SolutionCardProps {
   student: StudentProfile;
@@ -135,12 +136,11 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
               aria-label="Perbesar foto soal"
               className="group relative w-14 shrink-0 overflow-hidden rounded-xl bg-[#FFF7ED] ring-1 ring-[#F3DFC8] sm:w-20"
             >
-              <img
+              <SecureImage
                 src={safeImageUrl}
                 alt="Foto soal yang kamu kirim"
-                referrerPolicy="no-referrer"
                 className="aspect-[4/3] w-full object-cover"
-                onError={() => setImageBroken(true)}
+                onBroken={() => setImageBroken(true)}
               />
               <span className="absolute inset-0 flex items-center justify-center bg-[#182233]/0 text-white transition-colors group-hover:bg-[#182233]/35">
                 <ZoomIn className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -476,11 +476,11 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           >
             <X className="h-5 w-5" />
           </button>
-          <img
+          <SecureImage
             src={safeImageUrl}
             alt="Foto soal diperbesar"
-            referrerPolicy="no-referrer"
             className="max-h-[85dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            onBroken={() => setImageBroken(true)}
             onClick={(e) => e.stopPropagation()}
           />
         </div>

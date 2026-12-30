@@ -40,6 +40,7 @@ import {
   buildSessionCookie,
   extractSessionToken,
   generateSessionToken,
+  getAllowedMobileCorsOrigin,
   hashPassword,
   isSameOriginMutation,
   isValidImageKey,
@@ -441,9 +442,20 @@ app.use(
   })
 );
 
-// Security headers & mutation origin check for API routes (skip external BinderPay webhook)
+// Security headers, native mobile CORS allowlist & mutation origin check for API routes
 app.use('/api', (req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  const corsOrigin = getAllowedMobileCorsOrigin(req.header('origin') ?? null);
+  if (corsOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(corsOrigin ? 204 : 403).end();
+    return;
+  }
   const isWebhook = req.path === '/payments/binderpay/webhook' || req.path === '/ads/postback';
   if (!isWebhook && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !checkMutationOrigin(req)) {
     res.status(403).json({ error: 'Permintaan lintas origin tidak diizinkan.' });

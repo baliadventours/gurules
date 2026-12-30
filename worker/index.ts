@@ -35,6 +35,7 @@ import {
   buildSessionCookie,
   extractSessionToken,
   generateSessionToken,
+  getAllowedMobileCorsOrigin,
   hashPassword,
   isSameOriginMutation,
   isValidImageKey,
@@ -860,25 +861,38 @@ function isHttpsRequest(request: Request): boolean {
   return new URL(request.url).protocol === 'https:';
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx?: WorkerExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    const { pathname } = url;
-    const method = request.method.toUpperCase();
+function withMobileCors(response: Response, corsOrigin: string | null): Response {
+  if (!corsOrigin) return response;
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', corsOrigin);
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+  headers.set('Vary', 'Origin');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
-    if (!pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
-    }
+async function handleApiRequest(
+  request: Request,
+  env: Env,
+  ctx?: WorkerExecutionContext
+): Promise<Response> {
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const method = request.method.toUpperCase();
 
-    const isExternalWebhook =
-      pathname === '/api/payments/binderpay/webhook' || pathname === '/api/ads/postback';
-    if (
-      !isExternalWebhook &&
-      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
-      !checkMutationOrigin(request)
-    ) {
-      return jsonResponse({ error: 'Permintaan lintas origin tidak diizinkan.' }, 403);
-    }
+  const isExternalWebhook =
+    pathname === '/api/payments/binderpay/webhook' || pathname === '/api/ads/postback';
+  if (
+    !isExternalWebhook &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+    !checkMutationOrigin(request)
+  ) {
+    return jsonResponse({ error: 'Permintaan lintas origin tidak diizinkan.' }, 403);
+  }
 
     try {
       await ensureSchema(env.DB);
@@ -3418,5 +3432,33 @@ export default {
         500
       );
     }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx?: WorkerExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) {
+      return env.ASSETS.fetch(request);
+    }
+
+    const corsOrigin = getAllowedMobileCorsOrigin(request.headers.get('origin'));
+    if (request.method.toUpperCase() === 'OPTIONS') {
+      if (!corsOrigin) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': corsOrigin,
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Requested-With',
+          'Access-Control-Max-Age': '86400',
+          Vary: 'Origin',
+        },
+      });
+    }
+
+    const response = await handleApiRequest(request, env, ctx);
+    return withMobileCors(response, corsOrigin);
   },
 };

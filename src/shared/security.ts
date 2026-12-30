@@ -169,6 +169,23 @@ export function validateAndDecodeImageDataUrl(dataUrl: string): ValidatedImagePa
   };
 }
 
+const ALLOWED_NATIVE_APP_ORIGINS = new Set([
+  'capacitor://localhost',
+  'ionic://localhost',
+  'https://localhost',
+  'http://localhost',
+]);
+
+/**
+ * Returns the exact Origin header value ONLY when it matches an allowlisted
+ * Capacitor/native mobile WebView origin. Never returns a wildcard.
+ */
+export function getAllowedMobileCorsOrigin(origin?: string | null): string | null {
+  if (!origin) return null;
+  const normalized = origin.trim().toLowerCase().replace(/\/+$/, '');
+  return ALLOWED_NATIVE_APP_ORIGINS.has(normalized) ? normalized : null;
+}
+
 export function isSameOriginMutation(requestHeaders: {
   origin?: string | null;
   host?: string | null;
@@ -179,6 +196,7 @@ export function isSameOriginMutation(requestHeaders: {
   if (requestHeaders.requestedWith) return true;
   const origin = requestHeaders.origin;
   if (!origin) return true; // Same-origin fetch or curl without Origin
+  if (getAllowedMobileCorsOrigin(origin)) return true;
   try {
     const originHost = new URL(origin).host.toLowerCase();
     const expectedHosts = [requestHeaders.forwardedHost, requestHeaders.host]

@@ -13,9 +13,22 @@
     "cf:dev": "npm run build && npx wrangler dev",
     "cf:deploy": "npm run build && npx wrangler deploy",
     "cf:migrate:local": "npx wrangler d1 migrations apply pr-pintar-db --local",
-    "cf:migrate:remote": "npx wrangler d1 migrations apply pr-pintar-db --remote"
+    "cf:migrate:remote": "npx wrangler d1 migrations apply pr-pintar-db --remote",
+    "mobile:init": "npm run build && npx cap add ios && npx cap add android",
+    "mobile:build": "VITE_API_BASE_URL=https://gurules.web.id npm run build",
+    "mobile:sync": "npm run mobile:build && npx cap sync",
+    "mobile:ios": "npm run mobile:sync && npx cap open ios",
+    "mobile:android": "npm run mobile:sync && npx cap open android"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/camera": "^9.0.2",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@capacitor/status-bar": "^9.0.4",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/qrcode": "^1.5.6",
