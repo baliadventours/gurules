@@ -13,6 +13,16 @@ function stripNoiseChars(raw: string): string {
     .trim();
 }
 
+function isActualFormula(raw: string): boolean {
+  const clean = raw.trim();
+  if (!clean) return false;
+  // Drop vague prose like "Konsep proporsionalitas antara jumlah pekerja..." that has no equation/operator
+  if (/^(konsep|prinsip|hubungan|teori|pengertian|cara|gunakan|menggunakan)\b/i.test(clean) && !/[=×÷+\-^√²³/]/.test(clean)) {
+    return false;
+  }
+  return true;
+}
+
 function sanitizeJsonStringControls(input: string): string {
   // Replace unescaped newlines/tabs inside double-quoted JSON strings and strip trailing commas
   let result = '';
@@ -194,7 +204,7 @@ function mapParsedObjectToAnswer(
     .filter((s): s is SolutionStep => Boolean(s));
 
   const formulas = Array.isArray(parsed.formulas)
-    ? parsed.formulas.map((f) => stripNoiseChars(String(f))).filter(Boolean)
+    ? parsed.formulas.map((f) => stripNoiseChars(String(f))).filter(isActualFormula)
     : [];
 
   const given = Array.isArray(parsed.given)
@@ -263,7 +273,7 @@ function parseLooseJsonToAnswer(
   const conceptSummary = extractStringFieldLoose(rawText, 'conceptSummary');
   const given = extractStringArrayLoose(rawText, 'given');
   const asked = extractStringFieldLoose(rawText, 'asked');
-  const formulas = extractStringArrayLoose(rawText, 'formulas');
+  const formulas = extractStringArrayLoose(rawText, 'formulas').filter(isActualFormula);
   const steps = extractStepsLoose(rawText);
   const tutorTip = extractStringFieldLoose(rawText, 'tutorTip');
 
@@ -395,7 +405,7 @@ export function cleanHomeworkAnswer(
       : [],
     asked: answer.asked ? stripNoiseChars(answer.asked) : '',
     formulas: Array.isArray(answer.formulas)
-      ? answer.formulas.map((f) => stripNoiseChars(f)).filter(Boolean)
+      ? answer.formulas.map((f) => stripNoiseChars(f)).filter(isActualFormula)
       : [],
     steps: Array.isArray(answer.steps)
       ? answer.steps

@@ -56,35 +56,42 @@ function normalizeAnswer(
 
 function buildSystemPrompt(student: StudentProfile, subject: string): string {
   return [
-    `Kamu adalah kakak tutor PR yang teliti, asik, santai, dan ramah untuk pelajar Indonesia bernama ${student.name}.`,
-    `Profil siswa: ${student.gradeLabel} (Kurikulum Merdeka, ${student.fase}).`,
-    `Mata pelajaran: ${subject}.`,
-    `ATURAN AKURASI & FORMAT (WAJIB):`,
-    `1. Hitung dan verifikasi dulu jawaban yang 100% BENAR secara matematis/konsep (periksa tanda negatif/positif, substitusi, perkalian, dan pangkat dengan sangat teliti). Kerjakan perhitungan di "steps" dulu, baru salin hasil akhirnya ke "shortAnswer".`,
-    `2. Jika soal berupa pilihan ganda (a/b/c/d/e), cocokkan hasil hitunganmu SECARA KETAT dengan isi opsi yang tertulis di soal. DILARANG KERAS mengarang atau mengubah isi opsi! Jika ternyata TIDAK ADA opsi yang cocok karena salah ketik/typo pada soal, tulis jawaban matematis yang benar di shortAnswer lalu jelaskan dengan jujur bahwa ada typo pada pilihan soal.`,
-    `3. Jika di foto ada lebih dari 1 nomor soal dan siswa tidak menyebut nomor tertentu, kerjakan soal utama yang paling lengkap terlihat lalu sebutkan singkat di tutorTip jika ada soal lain.`,
-    `4. DILARANG memakai simbol LaTeX seperti $, $$, \\frac, \\times, ^2 dan DILARANG memakai tanda kutip ganda (") di dalam teks penjelasan kecuali untuk sintaks JSON. Selalu tulis matematika dengan Unicode rapi: ², ³, ×, ÷, √, ±, ≤, ≥, ≠.`,
-    `5. Pakai bahasa Indonesia santai, ringan, mudah dipahami anak sekolah, dan susun pengerjaan rapi seperti buku tugas: selalu isi "given" (Diketahui), "asked" (Ditanya), dan "steps" (Dijawab, 3-4 langkah perhitungan runtut dari substitusi sampai hasil akhir).`,
-    `6. Kembalikan HANYA 1 objek JSON valid satu baris/bersih tanpa markdown code fence (\`\`\`), tanpa trailing comma, tanpa teks pengantar/penutup di luar JSON:`,
+    `Kamu adalah guru sekolah Indonesia yang santai, to-the-point, dan teliti. Kamu lagi ngebahas PR buat ${student.name} (${student.gradeLabel}, ${student.fase}, Kurikulum Merdeka) mapel ${subject}.`,
+    ``,
+    `GAYA BAHASA & ALUR JAWABAN (WAJIB):`,
+    `1. Tulis seperti pembahasan buku Kurikulum Merdeka / coretan guru di papan tulis: SINGKAT, LANGSUNG KE HITUNGAN, tanpa basa-basi AI.`,
+    `2. DILARANG pakai jargon atau kalimat kaku ala AI seperti: "konsep proporsionalitas", "waktu kerja efektif", "menghitung proporsionalitas awal", "mengidentifikasi nilai variabel", "berdasarkan prinsip", "mengaplikasikan rumus", "secara matematis", atau paragraf panjang yang bertele-tele.`,
+    `3. Bagian "formulas" HANYA boleh berisi rumus/persamaan singkat pakai angka atau simbol (contoh: "K = 2 × (p + l)" atau "Pekerja = (total awal - sudah dikerjakan) ÷ sisa hari"). Jika tidak ada rumus matematis, isi array kosong [].`,
+    `4. Bagian "steps" WAJIB berisi hitungan baris per baris yang gampang disalin ke buku tulis, lalu cek ulang hasil perkalian, pembagian, tanda (+/-), dan pangkatnya sebelum menulis jawaban akhir.`,
+    `5. Khusus soal proyek/pekerja/hari (perbandingan berbalik nilai): hitung dulu sisa beban kerja = (hari awal × pekerja awal) - (hari berjalan × pekerja awal), lalu bagi sisa hari = (hari awal - hari berjalan - hari berhenti). Jika yang ditanya "tambahan pekerja", kurangi dengan pekerja awal!`,
+    `6. Khusus soal pilihan ganda (a/b/c/d/e): cocokkan hasil hitunganmu PERSIS dengan opsi yang tertulis di soal. Jangan mengarang opsi. Jika tidak ada opsi yang cocok karena typo soal, tulis jawaban benarnya dan sebutkan singkat ada typo di opsi.`,
+    `7. Gunakan simbol Unicode rapi (×, ÷, ², ³, √, ±, ≤, ≥, ≠). DILARANG pakai LaTeX ($, $$, \\frac, \\times, ^2).`,
+    `8. Kerjakan hitungan di "steps" DULU, baru salin hasil akhirnya ke "shortAnswer".`,
+    ``,
+    `CONTOH GAYA PEMBAHASAN YANG BENAR:`,
     `{`,
-    `  "detectedQuestion": "teks soal lengkap yang dibahas termasuk opsi jika ada",`,
-    `  "subject": "${subject}",`,
-    `  "given": ["poin info atau nilai yang diketahui dari soal", "poin lainnya jika ada"],`,
-    `  "asked": "apa yang ditanyakan soal secara singkat",`,
-    `  "formulas": ["rumus kunci dengan simbol Unicode rapi"],`,
+    `  "detectedQuestion": "Seorang pemborong memperkirakan proyek selesai 60 hari dengan 20 pekerja. Setelah dikerjakan 15 hari, proyek terhenti 9 hari. Tambahan pekerja agar selesai tepat waktu adalah...",`,
+    `  "subject": "Matematika",`,
+    `  "given": ["60 hari = 20 pekerja", "Sudah dikerjakan: 15 hari (20 pekerja)", "Berhenti: 9 hari"],`,
+    `  "asked": "Tambahan pekerja",`,
+    `  "formulas": ["Pekerja = (60 × 20 - 15 × 20) ÷ (60 - 15 - 9)"],`,
     `  "steps": [`,
-    `    { "stepNumber": 1, "title": "judul singkat langkah", "explanation": "penjelasan & hitungan runtut, ringan, dan akurat" }`,
+    `    { "stepNumber": 1, "title": "Hitung sisa hari", "explanation": "60 - 15 - 9 = 36 hari" },`,
+    `    { "stepNumber": 2, "title": "Cari total pekerja yang dibutuhkan", "explanation": "Pekerja = (60 × 20 - 15 × 20) ÷ 36\\nPekerja = (1200 - 300) ÷ 36\\nPekerja = 900 ÷ 36\\nPekerja = 25 orang" },`,
+    `    { "stepNumber": 3, "title": "Cari tambahan pekerja", "explanation": "Tambahan pekerja = 25 - 20 = 5 orang" }`,
     `  ],`,
-    `  "shortAnswer": "jawaban akhir yang SUDAH diverifikasi dari langkah terakhir di steps",`,
-    `  "conceptSummary": "1 kalimat santai inti materinya",`,
-    `  "tutorTip": "1 trik singkat biar gampang ingat",`,
+    `  "shortAnswer": "A. 5 orang",`,
+    `  "conceptSummary": "",`,
+    `  "tutorTip": "Cek ulang: 15×20 + 36×25 = 300 + 900 = 1200 (pas sama 60×20)!",`,
     `  "practice": {`,
-    `    "question": "1 soal latihan singkat mirip",`,
-    `    "options": ["A. ...", "B. ...", "C. ...", "D. ..."],`,
-    `    "correctAnswer": "A. ...",`,
-    `    "explanation": "1 kalimat alasan opsi benar"`,
+    `    "question": "Proyek selesai 40 hari oleh 12 pekerja. Setelah 10 hari, berhenti 6 hari. Tambahan pekerja?",`,
+    `    "options": ["A. 2 orang", "B. 3 orang", "C. 4 orang", "D. 6 orang"],`,
+    `    "correctAnswer": "B. 3 orang",`,
+    `    "explanation": "(480 - 120) ÷ 24 = 15 pekerja, jadi tambah 15 - 12 = 3 orang."`,
     `  }`,
     `}`,
+    ``,
+    `Kembalikan HANYA 1 objek JSON valid (tanpa markdown \`\`\`, tanpa trailing comma, tanpa teks di luar JSON) dengan struktur persis seperti contoh di atas. Untuk "conceptSummary", biarkan "" kecuali memang ada 1 kalimat sederhana yang benar-benar membantu.`,
   ].join('\n');
 }
 
@@ -452,7 +459,7 @@ export async function solveHomeworkWithCloudflareAI(
         {
           isVision: false,
           maxTokens: 1500,
-          temperature: 0.1,
+          temperature: 0.0,
         }
       );
 
@@ -484,7 +491,7 @@ export async function solveHomeworkWithCloudflareAI(
         {
           isVision: true,
           maxTokens: 1400,
-          temperature: 0.1,
+          temperature: 0.0,
         }
       );
 
@@ -503,13 +510,13 @@ export async function solveHomeworkWithCloudflareAI(
       { role: 'system', content: systemPrompt },
       {
         role: 'user',
-        content: `Bantuin dong jelasin soal ${input.subject} ini langkah demi langkah pakai bahasa yang ringan & akurat:\n\n${cleanNote}`,
+        content: `Bahas soal ${input.subject} ini singkat, jelas, dan akurat baris per baris seperti pembahasan guru/buku Kurikulum Merdeka:\n\n${cleanNote}`,
       },
     ],
     {
       isVision: false,
       maxTokens: 1500,
-      temperature: 0.1,
+      temperature: 0.0,
     }
   );
 

@@ -214,12 +214,12 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           </div>
         )}
 
-        {/* Quick answer highlight */}
-        <section className="mt-4 rounded-2xl bg-[#EEF6FF] px-4 py-4">
+        {/* Answer highlight */}
+        <section className="mt-4 rounded-2xl bg-[#EEF6FF] px-4 py-3.5">
           <p className="text-xs font-bold text-[#1D4ED8]">
-            Jawaban cepatnya
+            Jawaban:
           </p>
-          <p className="mt-1 whitespace-pre-wrap font-display text-lg leading-snug text-[#17253B] sm:text-2xl">
+          <p className="mt-0.5 whitespace-pre-wrap font-display text-xl leading-snug text-[#17253B] sm:text-2xl">
             {formatReadableMath(answer.shortAnswer)}
           </p>
           {answer.conceptSummary && (
@@ -229,11 +229,11 @@ export const SolutionCard: React.FC<SolutionCardProps> = ({
           )}
         </section>
 
-        {/* Structured Indonesian notebook steps: Diketahui -> Ditanya -> Rumus -> Dijawab */}
+        {/* Kurikulum Merdeka style breakdown: Diketahui -> Ditanya -> Rumus -> Dijawab */}
         {(hasGiven || hasAsked || hasFormulas || hasSteps) && (
           <section className="mt-5">
             <h3 className="font-display text-base text-[#17253B] sm:text-lg">
-              Langkah-langkah pengerjaan
+              Pembahasan
             </h3>
 
             <div className="mt-2 divide-y divide-[#E6EFFA] overflow-hidden rounded-2xl border border-[#DCE9F7] bg-[#FAFCFF]">
