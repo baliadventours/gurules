@@ -1,4 +1,13 @@
 import {
+  checkBinderPayStatus,
+  createBinderPayPayment,
+  getPaymentGatewayMode,
+  isBinderPayConfigured,
+  parseBinderPayWebhookPayload,
+  verifyBinderPayWebhookSignature,
+  type BinderPayEnv,
+} from '../src/shared/binderpay.ts';
+import {
   answerFollowUpWithCloudflareAI,
   getCloudflareAIMode,
   solveHomeworkWithCloudflareAI,
@@ -18,12 +27,15 @@ import {
   buildSessionCookie,
   extractSessionToken,
   generateSessionToken,
+  hashPassword,
   isSameOriginMutation,
   isValidImageKey,
+  normalizeWhatsApp,
   randomId,
   sanitizeText,
   sha256Hex,
   validateAndDecodeImageDataUrl,
+  verifyPassword,
 } from '../src/shared/security.ts';
 import type {
   AppHealth,
@@ -34,6 +46,8 @@ import type {
   HomeworkInputMode,
   HomeworkSession,
   PaymentMethodId,
+  PaymentOrder,
+  PaymentOrderStatus,
   StudentProfile,
   SubjectOption,
 } from '../src/shared/types.ts';
@@ -77,17 +91,19 @@ interface WorkerExecutionContext {
   waitUntil: (promise: Promise<unknown>) => void;
 }
 
-export interface Env extends CloudflareAIEnv {
+export interface Env extends CloudflareAIEnv, BinderPayEnv {
   DB: D1Database;
   /** Optional R2 bucket — automatically used when bound; falls back to D1 homework_images otherwise */
   IMAGES_BUCKET?: R2Bucket;
   ASSETS: AssetsFetcher;
-  PAYMENT_GATEWAY_KEY?: string;
 }
 
 interface StudentRow {
   id: string;
   name: string;
+  whatsapp: string | null;
+  password_hash?: string | null;
+  password_salt?: string | null;
   grade_raw: string;
   stage: 'SD' | 'SMP' | 'SMA' | 'SMK';
   fase: string;
@@ -95,6 +111,29 @@ interface StudentRow {
   smk_major: string;
   subjects_json: string;
   coins: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PaymentOrderRow {
+  id: string;
+  partner_ref: string;
+  external_ref: string | null;
+  student_id: string;
+  package_id: string;
+  package_name: string;
+  coins: number;
+  amount_idr: number;
+  payment_method: PaymentMethodId;
+  provider: 'binderpay' | 'sandbox';
+  status: PaymentOrderStatus;
+  qr_string: string | null;
+  va_number: string | null;
+  va_bank: string | null;
+  payment_url: string | null;
+  is_sandbox: number;
+  expires_at: string | null;
+  paid_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -145,6 +184,9 @@ async function ensureSchema(db: D1Database): Promise<void> {
     `CREATE TABLE IF NOT EXISTS students (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      whatsapp TEXT,
+      password_hash TEXT,
+      password_salt TEXT,
       grade_raw TEXT NOT NULL,
       stage TEXT NOT NULL CHECK (stage IN ('SD', 'SMP', 'SMA', 'SMK')),
       fase TEXT NOT NULL,
@@ -193,6 +235,31 @@ async function ensureSchema(db: D1Database): Promise<void> {
       FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_coin_tx_student_created ON coin_transactions (student_id, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS payment_orders (
+      id TEXT PRIMARY KEY,
+      partner_ref TEXT NOT NULL UNIQUE,
+      external_ref TEXT,
+      student_id TEXT NOT NULL,
+      package_id TEXT NOT NULL,
+      package_name TEXT NOT NULL,
+      coins INTEGER NOT NULL CHECK (coins > 0),
+      amount_idr INTEGER NOT NULL CHECK (amount_idr > 0),
+      payment_method TEXT NOT NULL,
+      provider TEXT NOT NULL CHECK (provider IN ('binderpay', 'sandbox')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired', 'failed')),
+      qr_string TEXT,
+      va_number TEXT,
+      va_bank TEXT,
+      payment_url TEXT,
+      is_sandbox INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT,
+      paid_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_payment_orders_student_created ON payment_orders (student_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_payment_orders_external_ref ON payment_orders (external_ref)`,
     `CREATE TABLE IF NOT EXISTS homework_images (
       image_key TEXT PRIMARY KEY,
       student_id TEXT NOT NULL,
@@ -207,9 +274,18 @@ async function ensureSchema(db: D1Database): Promise<void> {
     await db.prepare(sql).run();
   }
 
-  // Upgrade older D1 tables gracefully if coins columns didn't exist yet
+  // Upgrade older D1 tables gracefully if columns didn't exist yet
   await db.prepare('ALTER TABLE students ADD COLUMN coins INTEGER NOT NULL DEFAULT 10').run().catch(() => {});
   await db.prepare('ALTER TABLE homework_sessions ADD COLUMN coins_spent INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE students ADD COLUMN whatsapp TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE students ADD COLUMN password_hash TEXT').run().catch(() => {});
+  await db.prepare('ALTER TABLE students ADD COLUMN password_salt TEXT').run().catch(() => {});
+  await db
+    .prepare(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_students_whatsapp_unique ON students (whatsapp) WHERE whatsapp IS NOT NULL'
+    )
+    .run()
+    .catch(() => {});
 
   schemaBootstrapped = true;
 }
@@ -234,6 +310,7 @@ function mapStudentRow(row: StudentRow): StudentProfile {
   return {
     id: row.id,
     name: row.name,
+    whatsapp: row.whatsapp || null,
     gradeRaw: row.grade_raw,
     stage: row.stage,
     fase: row.fase,
@@ -241,6 +318,31 @@ function mapStudentRow(row: StudentRow): StudentProfile {
     smkMajor: row.smk_major || '',
     subjects: safeJsonParse<SubjectOption[]>(row.subjects_json, []),
     coins: typeof row.coins === 'number' ? row.coins : WELCOME_BONUS_COINS,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapPaymentOrderRow(row: PaymentOrderRow): PaymentOrder {
+  return {
+    id: row.id,
+    partnerRef: row.partner_ref,
+    externalRef: row.external_ref,
+    studentId: row.student_id,
+    packageId: row.package_id,
+    packageName: row.package_name,
+    coins: row.coins,
+    amountIdr: row.amount_idr,
+    paymentMethod: row.payment_method,
+    provider: row.provider,
+    status: row.status,
+    qrString: row.qr_string,
+    vaNumber: row.va_number,
+    vaBank: row.va_bank,
+    paymentUrl: row.payment_url,
+    isSandbox: Boolean(row.is_sandbox),
+    expiresAt: row.expires_at,
+    paidAt: row.paid_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -293,12 +395,63 @@ async function getAuthenticatedStudent(request: Request, env: Env): Promise<Stud
 
   const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare(
-    'SELECT id, name, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, created_at, updated_at FROM students WHERE session_token_hash = ? LIMIT 1'
+    'SELECT id, name, whatsapp, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, created_at, updated_at FROM students WHERE session_token_hash = ? LIMIT 1'
   )
     .bind(tokenHash)
     .first<StudentRow>();
 
   return row ? mapStudentRow(row) : null;
+}
+
+/**
+ * Atomically transitions a pending payment order to 'paid' and credits coins ONCE.
+ * Safe against duplicate webhooks or concurrent polling requests.
+ */
+async function settleOrderAsPaid(
+  db: D1Database,
+  order: PaymentOrderRow
+): Promise<{ settled: boolean; coins: number | null; transaction: CoinTransaction | null }> {
+  const now = new Date().toISOString();
+  const markPaid = await db
+    .prepare(
+      `UPDATE payment_orders
+       SET status = 'paid', paid_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'pending'`
+    )
+    .bind(now, now, order.id)
+    .run();
+
+  if ((markPaid.meta?.changes ?? 0) === 0) {
+    const balRow = await db.prepare('SELECT coins FROM students WHERE id = ? LIMIT 1')
+      .bind(order.student_id)
+      .first<{ coins: number }>();
+    return { settled: false, coins: balRow?.coins ?? null, transaction: null };
+  }
+
+  await db
+    .prepare('UPDATE students SET coins = coins + ?, updated_at = ? WHERE id = ?')
+    .bind(order.coins, now, order.student_id)
+    .run();
+
+  const updatedRow = await db.prepare('SELECT coins FROM students WHERE id = ? LIMIT 1')
+    .bind(order.student_id)
+    .first<{ coins: number }>();
+  const newBalance = updatedRow?.coins ?? order.coins;
+
+  const transaction = await insertCoinTx(db, {
+    studentId: order.student_id,
+    type: 'topup',
+    amount: order.coins,
+    balanceAfter: newBalance,
+    description: `Beli ${order.package_name} (+${order.coins} Koin)${order.provider === 'binderpay' ? ' via BinderPay' : ''}`,
+    packageId: order.package_id,
+    paymentMethod: order.payment_method,
+    priceIdr: order.amount_idr,
+    isSandbox: Boolean(order.is_sandbox),
+    createdAt: now,
+  });
+
+  return { settled: true, coins: newBalance, transaction };
 }
 
 async function insertCoinTx(
@@ -367,7 +520,12 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !checkMutationOrigin(request)) {
+    const isExternalWebhook = pathname === '/api/payments/binderpay/webhook';
+    if (
+      !isExternalWebhook &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+      !checkMutationOrigin(request)
+    ) {
       return jsonResponse({ error: 'Permintaan lintas origin tidak diizinkan.' }, 403);
     }
 
@@ -395,7 +553,7 @@ export default {
           solveCost: SOLVE_COST_COINS,
           followUpCost: FOLLOWUP_COST_COINS,
           welcomeBonus: WELCOME_BONUS_COINS,
-          paymentMode: env.PAYMENT_GATEWAY_KEY?.trim() ? 'gateway' : 'sandbox-preview',
+          paymentMode: getPaymentGatewayMode(env),
         });
       }
 
@@ -418,12 +576,255 @@ export default {
         return jsonResponse({
           coins: student.coins,
           transactions: results.map(mapCoinTxRow),
-          paymentMode: env.PAYMENT_GATEWAY_KEY?.trim() ? 'gateway' : 'sandbox-preview',
+          paymentMode: getPaymentGatewayMode(env),
         });
       }
 
-      // POST /api/coins/topup (server-authoritative package lookup)
+      // POST /api/coins/checkout (creates real BinderPay order or sandbox preview order)
+      if (pathname === '/api/coins/checkout' && method === 'POST') {
+        const student = await getAuthenticatedStudent(request, env);
+        if (!student) {
+          return jsonResponse({ error: 'Yuk kenalan & daftar dulu ya!' }, 401);
+        }
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const packageId = sanitizeText(body.packageId, 40);
+        const paymentMethodRaw = sanitizeText(body.paymentMethod, 20);
+
+        const pkg = findCoinPackage(packageId);
+        if (!pkg) {
+          return jsonResponse({ error: 'Paket koin nggak ketemu. Pilih paket yang tersedia ya!' }, 400);
+        }
+        if (!isValidPaymentMethod(paymentMethodRaw)) {
+          return jsonResponse({ error: 'Pilih metode pembayaran yang valid ya.' }, 400);
+        }
+
+        const orderId = randomId('ord');
+        const partnerRef = `GL-${Date.now()}-${orderId.slice(-6).toUpperCase()}`;
+        const now = new Date().toISOString();
+        const useBinderPay = isBinderPayConfigured(env);
+
+        if (useBinderPay) {
+          const callbackUrl =
+            env.BINDERPAY_CALLBACK_URL?.trim() || `${url.origin}/api/payments/binderpay/webhook`;
+          const gatewayRes = await createBinderPayPayment(env, {
+            partnerRef,
+            pkg,
+            paymentMethod: paymentMethodRaw,
+            studentName: student.name,
+            studentWhatsApp: student.whatsapp,
+            callbackUrl,
+          });
+          const isSandboxEnv = (env.BINDERPAY_ENV || 'sandbox').toLowerCase() !== 'production';
+
+          await env.DB.prepare(
+            `INSERT INTO payment_orders (
+              id, partner_ref, external_ref, student_id, package_id, package_name,
+              coins, amount_idr, payment_method, provider, status,
+              qr_string, va_number, va_bank, payment_url, is_sandbox,
+              expires_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'binderpay', 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              orderId,
+              partnerRef,
+              gatewayRes.externalRef,
+              student.id,
+              pkg.id,
+              pkg.name,
+              pkg.coins,
+              pkg.priceIdr,
+              paymentMethodRaw,
+              gatewayRes.qrString,
+              gatewayRes.vaNumber,
+              gatewayRes.vaBank,
+              gatewayRes.paymentUrl,
+              isSandboxEnv ? 1 : 0,
+              gatewayRes.expiresAt,
+              now,
+              now
+            )
+            .run();
+
+          const createdRow = await env.DB.prepare(
+            'SELECT * FROM payment_orders WHERE id = ? AND student_id = ? LIMIT 1'
+          )
+            .bind(orderId, student.id)
+            .first<PaymentOrderRow>();
+
+          return jsonResponse(
+            {
+              order: createdRow ? mapPaymentOrderRow(createdRow) : null,
+              coins: student.coins,
+              paymentMode: 'binderpay',
+            },
+            201
+          );
+        }
+
+        // Sandbox simulation mode (when BinderPay env credentials are not yet configured)
+        const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        await env.DB.prepare(
+          `INSERT INTO payment_orders (
+            id, partner_ref, external_ref, student_id, package_id, package_name,
+            coins, amount_idr, payment_method, provider, status,
+            is_sandbox, expires_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox', 'pending', 1, ?, ?, ?)`
+        )
+          .bind(
+            orderId,
+            partnerRef,
+            partnerRef,
+            student.id,
+            pkg.id,
+            pkg.name,
+            pkg.coins,
+            pkg.priceIdr,
+            paymentMethodRaw,
+            expiresAt,
+            now,
+            now
+          )
+          .run();
+
+        const createdRow = await env.DB.prepare(
+          'SELECT * FROM payment_orders WHERE id = ? AND student_id = ? LIMIT 1'
+        )
+          .bind(orderId, student.id)
+          .first<PaymentOrderRow>();
+        const settled = createdRow ? await settleOrderAsPaid(env.DB, createdRow) : null;
+        const finalRow = await env.DB.prepare(
+          'SELECT * FROM payment_orders WHERE id = ? AND student_id = ? LIMIT 1'
+        )
+          .bind(orderId, student.id)
+          .first<PaymentOrderRow>();
+
+        return jsonResponse(
+          {
+            order: finalRow ? mapPaymentOrderRow(finalRow) : null,
+            coins: settled?.coins ?? student.coins,
+            transaction: settled?.transaction ?? null,
+            isSandbox: true,
+            paymentMode: 'sandbox-preview',
+          },
+          200
+        );
+      }
+
+      // GET /api/coins/orders/:id (authenticated owner only; polls BinderPay if still pending)
+      const orderMatch = pathname.match(/^\/api\/coins\/orders\/([^/]+)$/);
+      if (orderMatch && method === 'GET') {
+        const student = await getAuthenticatedStudent(request, env);
+        if (!student) {
+          return jsonResponse({ error: 'Yuk kenalan & daftar dulu ya!' }, 401);
+        }
+        const orderId = decodeURIComponent(orderMatch[1]);
+        const row = await env.DB.prepare(
+          'SELECT * FROM payment_orders WHERE id = ? AND student_id = ? LIMIT 1'
+        )
+          .bind(orderId, student.id)
+          .first<PaymentOrderRow>();
+        if (!row) {
+          return jsonResponse({ error: 'Pesanan pembayaran tidak ditemukan.' }, 404);
+        }
+
+        let currentCoins = student.coins;
+        let settledTx: CoinTransaction | null = null;
+        if (row.status === 'pending' && row.provider === 'binderpay' && isBinderPayConfigured(env)) {
+          try {
+            const remoteStatus = await checkBinderPayStatus(env, {
+              partnerRef: row.partner_ref,
+              externalRef: row.external_ref,
+              paymentMethod: row.payment_method,
+              vaNumber: row.va_number,
+            });
+            if (remoteStatus === 'paid') {
+              const settled = await settleOrderAsPaid(env.DB, row);
+              if (settled.coins !== null) currentCoins = settled.coins;
+              settledTx = settled.transaction;
+              row.status = 'paid';
+              row.paid_at = new Date().toISOString();
+            } else if (remoteStatus === 'expired' || remoteStatus === 'failed') {
+              const nowIso = new Date().toISOString();
+              await env.DB.prepare(
+                'UPDATE payment_orders SET status = ?, updated_at = ? WHERE id = ? AND status = \'pending\''
+              )
+                .bind(remoteStatus, nowIso, row.id)
+                .run();
+              row.status = remoteStatus;
+              row.updated_at = nowIso;
+            }
+          } catch {
+            // Keep existing pending status if upstream status API is temporarily unavailable
+          }
+        }
+
+        return jsonResponse({
+          order: mapPaymentOrderRow(row),
+          coins: currentCoins,
+          transaction: settledTx,
+        });
+      }
+
+      // POST /api/payments/binderpay/webhook (public endpoint verified strictly by RSA-SHA256 signature)
+      if (pathname === '/api/payments/binderpay/webhook' && method === 'POST') {
+        if (!isBinderPayConfigured(env)) {
+          return jsonResponse({ error: 'BinderPay belum dikonfigurasi.' }, 503);
+        }
+        const rawBody = await request.text();
+        const signature =
+          request.headers.get('x-signature') || request.headers.get('x-binderpay-signature');
+        const timestamp = request.headers.get('x-timestamp');
+        const valid = await verifyBinderPayWebhookSignature(env, {
+          rawBody,
+          signature,
+          timestamp,
+          requestPath: pathname,
+        });
+        if (!valid) {
+          return jsonResponse({ responseCode: '4010000', responseMessage: 'Signature webhook tidak valid.' }, 401);
+        }
+
+        const event = parseBinderPayWebhookPayload(rawBody);
+        if (!event || (!event.partnerRef && !event.externalRef)) {
+          return jsonResponse({ responseCode: '4000000', responseMessage: 'Payload webhook tidak valid.' }, 400);
+        }
+
+        const order = event.partnerRef
+          ? await env.DB.prepare('SELECT * FROM payment_orders WHERE partner_ref = ? LIMIT 1')
+              .bind(event.partnerRef)
+              .first<PaymentOrderRow>()
+          : await env.DB.prepare('SELECT * FROM payment_orders WHERE external_ref = ? LIMIT 1')
+              .bind(event.externalRef)
+              .first<PaymentOrderRow>();
+
+        if (!order) {
+          return jsonResponse({ responseCode: '4040000', responseMessage: 'Order tidak ditemukan.' }, 404);
+        }
+
+        if (event.status === 'paid') {
+          if (event.amountIdr !== null && event.amountIdr < order.amount_idr) {
+            return jsonResponse({ responseCode: '4000001', responseMessage: 'Nominal pembayaran tidak sesuai.' }, 400);
+          }
+          await settleOrderAsPaid(env.DB, order);
+        } else if (event.status === 'expired' || event.status === 'failed') {
+          await env.DB.prepare(
+            "UPDATE payment_orders SET status = ?, updated_at = ? WHERE id = ? AND status = 'pending'"
+          )
+            .bind(event.status, new Date().toISOString(), order.id)
+            .run();
+        }
+
+        return jsonResponse({ responseCode: '2000000', responseMessage: 'Successful' }, 200);
+      }
+
+      // POST /api/coins/topup (sandbox-only fallback; blocked when BinderPay is live)
       if (pathname === '/api/coins/topup' && method === 'POST') {
+        if (isBinderPayConfigured(env)) {
+          return jsonResponse(
+            { error: 'Pembayaran langsung dinonaktifkan. Gunakan checkout BinderPay.' },
+            403
+          );
+        }
         const student = await getAuthenticatedStudent(request, env);
         if (!student) {
           return jsonResponse({ error: 'Yuk kenalan & daftar dulu ya!' }, 401);
@@ -452,8 +853,6 @@ export default {
           .first<{ coins: number }>();
 
         const newBalance = updatedRow?.coins ?? student.coins + pkg.coins;
-        const isSandbox = !env.PAYMENT_GATEWAY_KEY?.trim();
-
         const transaction = await insertCoinTx(env.DB, {
           studentId: student.id,
           type: 'topup',
@@ -463,18 +862,20 @@ export default {
           packageId: pkg.id,
           paymentMethod: paymentMethodRaw,
           priceIdr: pkg.priceIdr,
-          isSandbox,
+          isSandbox: true,
           createdAt: now,
         });
 
-        return jsonResponse({ coins: newBalance, transaction, isSandbox }, 200);
+        return jsonResponse({ coins: newBalance, transaction, isSandbox: true }, 200);
       }
 
-      // POST /api/student/register
+      // POST /api/student/register (requires name, grade, WhatsApp, and password)
       if (pathname === '/api/student/register' && method === 'POST') {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const name = sanitizeText(body.name, 60);
         const gradeRaw = sanitizeText(body.grade, 60);
+        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        const password = typeof body.password === 'string' ? body.password : '';
 
         if (name.length < 2) {
           return jsonResponse({ error: 'Isi nama kamu minimal 2 huruf dulu ya!' }, 400);
@@ -482,32 +883,71 @@ export default {
         if (gradeRaw.length < 1) {
           return jsonResponse({ error: 'Kasih tahu kamu kelas berapa dulu ya!' }, 400);
         }
+        if (!whatsapp) {
+          return jsonResponse(
+            { error: 'Nomor WhatsApp belum valid nih. Contoh: 081234567890' },
+            400
+          );
+        }
+        if (password.length < 6 || password.length > 100) {
+          return jsonResponse({ error: 'Password minimal 6 karakter ya biar akunmu aman!' }, 400);
+        }
+
+        const existingWa = await env.DB.prepare(
+          'SELECT id FROM students WHERE whatsapp = ? LIMIT 1'
+        )
+          .bind(whatsapp)
+          .first<{ id: string }>();
+
+        if (existingWa) {
+          return jsonResponse(
+            {
+              error: 'Nomor WhatsApp ini sudah terdaftar. Yuk pindah ke tab Masuk!',
+              code: 'WHATSAPP_EXISTS',
+            },
+            409
+          );
+        }
 
         const curriculum = resolveCurriculum(gradeRaw);
         const id = randomId('std');
         const token = generateSessionToken();
         const tokenHash = await sha256Hex(token);
+        const { hash: passwordHash, salt: passwordSalt } = await hashPassword(password);
         const now = new Date().toISOString();
 
-        await env.DB.prepare(
-          `INSERT INTO students (id, name, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, session_token_hash, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-          .bind(
-            id,
-            name,
-            gradeRaw,
-            curriculum.stage,
-            curriculum.fase,
-            curriculum.gradeLabel,
-            curriculum.smkMajor,
-            JSON.stringify(curriculum.subjects),
-            WELCOME_BONUS_COINS,
-            tokenHash,
-            now,
-            now
+        try {
+          await env.DB.prepare(
+            `INSERT INTO students (id, name, whatsapp, password_hash, password_salt, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, session_token_hash, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run();
+            .bind(
+              id,
+              name,
+              whatsapp,
+              passwordHash,
+              passwordSalt,
+              gradeRaw,
+              curriculum.stage,
+              curriculum.fase,
+              curriculum.gradeLabel,
+              curriculum.smkMajor,
+              JSON.stringify(curriculum.subjects),
+              WELCOME_BONUS_COINS,
+              tokenHash,
+              now,
+              now
+            )
+            .run();
+        } catch {
+          return jsonResponse(
+            {
+              error: 'Nomor WhatsApp ini sudah terdaftar. Yuk pindah ke tab Masuk!',
+              code: 'WHATSAPP_EXISTS',
+            },
+            409
+          );
+        }
 
         await insertCoinTx(env.DB, {
           studentId: id,
@@ -521,6 +961,7 @@ export default {
         const student: StudentProfile = {
           id,
           name,
+          whatsapp,
           gradeRaw,
           stage: curriculum.stage,
           fase: curriculum.fase,
@@ -533,6 +974,51 @@ export default {
         };
 
         return jsonResponse({ student, sessionToken: token }, 201, {
+          'Set-Cookie': buildSessionCookie(token, isHttpsRequest(request), 'lax'),
+        });
+      }
+
+      // POST /api/student/login (WhatsApp + Password)
+      if (pathname === '/api/student/login' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const whatsapp = normalizeWhatsApp(body.whatsapp);
+        const password = typeof body.password === 'string' ? body.password : '';
+
+        if (!whatsapp || !password) {
+          return jsonResponse(
+            { error: 'Isi nomor WhatsApp dan password kamu dulu ya!' },
+            400
+          );
+        }
+
+        const row = await env.DB.prepare(
+          `SELECT id, name, whatsapp, password_hash, password_salt, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, created_at, updated_at
+           FROM students WHERE whatsapp = ? LIMIT 1`
+        )
+          .bind(whatsapp)
+          .first<StudentRow>();
+
+        const valid =
+          row && (await verifyPassword(password, row.password_hash, row.password_salt));
+        if (!row || !valid) {
+          return jsonResponse(
+            { error: 'Nomor WhatsApp atau password belum cocok. Coba cek lagi ya!' },
+            401
+          );
+        }
+
+        const token = generateSessionToken();
+        const tokenHash = await sha256Hex(token);
+        const now = new Date().toISOString();
+
+        await env.DB.prepare(
+          'UPDATE students SET session_token_hash = ?, updated_at = ? WHERE id = ?'
+        )
+          .bind(tokenHash, now, row.id)
+          .run();
+
+        const student = mapStudentRow({ ...row, updated_at: now });
+        return jsonResponse({ student, sessionToken: token }, 200, {
           'Set-Cookie': buildSessionCookie(token, isHttpsRequest(request), 'lax'),
         });
       }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Coins, LogOut, X } from 'lucide-react';
+import { ChevronDown, Coins, LogOut, Phone, X } from 'lucide-react';
+import { formatWhatsAppDisplay } from '../shared/security.ts';
 import { GradePickerModal } from './GradePickerModal.tsx';
 import type { StudentProfile } from '../shared/types.ts';
 
@@ -102,6 +103,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               Isi Koin
             </button>
           </div>
+
+          {student.whatsapp && (
+            <div className="mb-4 flex items-center gap-2.5 rounded-2xl bg-[#F4F8FD] px-4 py-2.5 ring-1 ring-[#D9E8F7]">
+              <Phone className="h-4 w-4 shrink-0 text-[#2563EB]" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#526581]">WhatsApp Terdaftar</p>
+                <p className="font-mono text-sm font-bold text-[#17253B] tabular-nums">
+                  {formatWhatsAppDisplay(student.whatsapp)}
+                </p>
+              </div>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>

@@ -1,21 +1,57 @@
-import React, { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Coins, CreditCard, RotateCcw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Coins,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
 import {
   COIN_PACKAGES,
   PAYMENT_METHODS,
   SOLVE_COST_COINS,
   formatRupiah,
 } from '../shared/coins.ts';
-import type { CoinTransaction, PaymentMethodId } from '../shared/types.ts';
+import type { CoinTransaction, PaymentMethodId, PaymentOrder } from '../shared/types.ts';
 
 interface CoinShopViewProps {
   studentName: string;
   coins: number;
   transactions: CoinTransaction[];
   loading: boolean;
-  paymentMode: 'sandbox-preview' | 'gateway';
-  onBuyPackage: (packageId: string, paymentMethod: PaymentMethodId) => Promise<void>;
+  paymentMode: 'sandbox-preview' | 'binderpay';
+  onCreateCheckout: (
+    packageId: string,
+    paymentMethod: PaymentMethodId
+  ) => Promise<{
+    order: PaymentOrder | null;
+    coins: number;
+    transaction?: CoinTransaction | null;
+    isSandbox?: boolean;
+  }>;
+  onCheckOrderStatus: (orderId: string) => Promise<{
+    order: PaymentOrder;
+    coins: number;
+    transaction?: CoinTransaction | null;
+  }>;
   onBackToStudy: () => void;
+}
+
+function isSafeHttpsUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export const CoinShopView: React.FC<CoinShopViewProps> = ({
@@ -24,7 +60,8 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   transactions,
   loading,
   paymentMode,
-  onBuyPackage,
+  onCreateCheckout,
+  onCheckOrderStatus,
   onBackToStudy,
 }) => {
   const [selectedPkgId, setSelectedPkgId] = useState<string>(
@@ -32,27 +69,129 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('qris');
   const [buying, setBuying] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activePkg =
     COIN_PACKAGES.find((p) => p.id === selectedPkgId) ?? COIN_PACKAGES[0];
 
+  // Generate local scannable QR image whenever a BinderPay QRIS string arrives
+  useEffect(() => {
+    let active = true;
+    if (!activeOrder?.qrString) {
+      setQrDataUrl(null);
+      return;
+    }
+    QRCode.toDataURL(activeOrder.qrString, {
+      width: 240,
+      margin: 2,
+      color: { dark: '#17253B', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeOrder?.qrString]);
+
+  // Poll pending BinderPay order status automatically every 3.5s
+  useEffect(() => {
+    if (!activeOrder || activeOrder.status !== 'pending' || activeOrder.provider !== 'binderpay') {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const res = await onCheckOrderStatus(activeOrder.id);
+        if (cancelled) return;
+        setActiveOrder(res.order);
+        if (res.order.status === 'paid') {
+          setSuccessMsg(
+            `Pembayaran berhasil! +${res.order.coins} Koin dari ${res.order.packageName} sudah masuk ke akun kamu.`
+          );
+          setActiveOrder(null);
+        } else if (res.order.status === 'expired' || res.order.status === 'failed') {
+          setErrorMsg(
+            res.order.status === 'expired'
+              ? 'Waktu pembayaran sudah habis. Yuk buat pesanan baru lagi ya!'
+              : 'Pembayaran belum berhasil. Coba pilih metode lain atau ulangi ya!'
+          );
+          setActiveOrder(null);
+        }
+      } catch {
+        // Keep polling gently on transient failure
+      }
+    }, 3500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeOrder, onCheckOrderStatus]);
+
   const handleCheckout = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
     setBuying(true);
     try {
-      await onBuyPackage(activePkg.id, paymentMethod);
-      setSuccessMsg(
-        `Yeay! +${activePkg.coins} Koin dari ${activePkg.name} udah langsung masuk ke akun kamu.`
-      );
+      const res = await onCreateCheckout(activePkg.id, paymentMethod);
+      if (res.order && res.order.status === 'pending') {
+        setActiveOrder(res.order);
+      } else {
+        setActiveOrder(null);
+        setSuccessMsg(
+          `Yeay! +${activePkg.coins} Koin dari ${activePkg.name} udah langsung masuk ke akun kamu.`
+        );
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Yah, top-up koin gagal diproses. Coba lagi ya!'
       );
     } finally {
       setBuying(false);
+    }
+  };
+
+  const handleManualCheck = async () => {
+    if (!activeOrder) return;
+    setChecking(true);
+    setErrorMsg(null);
+    try {
+      const res = await onCheckOrderStatus(activeOrder.id);
+      setActiveOrder(res.order);
+      if (res.order.status === 'paid') {
+        setSuccessMsg(
+          `Pembayaran berhasil! +${res.order.coins} Koin dari ${res.order.packageName} sudah masuk ke akun kamu.`
+        );
+        setActiveOrder(null);
+      } else if (res.order.status === 'pending') {
+        setErrorMsg('Pembayaran belum terkonfirmasi. Kalau sudah bayar, tunggu sebentar lalu cek lagi ya!');
+      } else {
+        setErrorMsg('Pesanan ini sudah kedaluwarsa atau gagal. Yuk buat pesanan baru!');
+        setActiveOrder(null);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal cek status pembayaran.');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const copyValue = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
@@ -104,137 +243,259 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
         </div>
       </div>
 
-      {/* Package picker */}
-      <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
-        <h2 className="font-display text-xl text-[#17253B] sm:text-2xl">
-          Isi Koin Buat Beresin PR
-        </h2>
-        <p className="mt-0.5 text-sm text-[#526581]">
-          Pilih paket yang pas — koin nggak pernah hangus.
-        </p>
-
-        {paymentMode === 'sandbox-preview' && (
-          <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
-            <strong className="font-bold">Mode Simulasi:</strong> Bisa langsung tes beli koin tanpa bayar beneran.
+      {/* Pending BinderPay payment view */}
+      {activeOrder ? (
+        <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D97706]">
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                Menunggu Pembayaran · BinderPay
+              </p>
+              <h2 className="mt-1 font-display text-xl text-[#17253B] sm:text-2xl">
+                {activeOrder.packageName} (+{activeOrder.coins} Koin)
+              </h2>
+              <p className="mt-0.5 font-mono text-xs text-[#526581]">
+                Ref: {activeOrder.partnerRef}
+              </p>
+            </div>
+            <p className="font-display text-2xl text-[#1D4ED8] tabular-nums">
+              {formatRupiah(activeOrder.amountIdr)}
+            </p>
           </div>
-        )}
 
-        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-          {COIN_PACKAGES.map((pkg) => {
-            const active = pkg.id === activePkg.id;
-            return (
-              <button
-                key={pkg.id}
-                type="button"
-                onClick={() => {
-                  setSelectedPkgId(pkg.id);
-                  setSuccessMsg(null);
-                  setErrorMsg(null);
-                }}
-                className={`playful-press flex flex-col justify-between rounded-2xl border-2 p-3 text-left transition-colors sm:p-4 ${
-                  active
-                    ? 'border-[#2563EB] bg-[#F2F8FF]'
-                    : 'border-[#E2ECF8] bg-white hover:border-[#93C5FD]'
-                }`}
+          {activeOrder.isSandbox && (
+            <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2 text-xs text-[#92400E] ring-1 ring-[#FDE68A]">
+              Mode sandbox BinderPay aktif. Tidak ada saldo asli yang terpotong.
+            </div>
+          )}
+
+          <div className="mt-4 space-y-4">
+            {qrDataUrl && (
+              <div className="flex flex-col items-center rounded-2xl bg-[#F8FBFF] p-4 ring-1 ring-[#D9E8F7]">
+                <img
+                  src={qrDataUrl}
+                  alt="Kode QRIS BinderPay"
+                  className="h-52 w-52 rounded-xl bg-white p-2 shadow-sm"
+                />
+                <p className="mt-2.5 text-center text-sm font-semibold text-[#334155]">
+                  Scan QRIS ini pakai GoPay, DANA, OVO, ShopeePay, atau m-banking
+                </p>
+                {activeOrder.qrString && (
+                  <button
+                    type="button"
+                    onClick={() => copyValue('qris', activeOrder.qrString!)}
+                    className="playful-press mt-2.5 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-bold text-[#17253B] hover:border-[#2563EB]"
+                  >
+                    {copiedKey === 'qris' ? <Check className="h-3.5 w-3.5 text-[#059669]" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedKey === 'qris' ? 'Kode QRIS disalin' : 'Salin Kode QRIS'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeOrder.vaNumber && (
+              <div className="rounded-2xl bg-[#F8FBFF] p-4 ring-1 ring-[#D9E8F7]">
+                <p className="text-xs font-semibold text-[#526581]">
+                  Virtual Account {activeOrder.vaBank || 'Bank'}
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-2xl font-bold tracking-wider text-[#17253B] tabular-nums">
+                    {activeOrder.vaNumber}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyValue('va', activeOrder.vaNumber!)}
+                    className="playful-press inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#1D4ED8]"
+                  >
+                    {copiedKey === 'va' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedKey === 'va' ? 'Tersalin' : 'Salin Nomor VA'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isSafeHttpsUrl(activeOrder.paymentUrl) && (
+              <a
+                href={activeOrder.paymentUrl!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="playful-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[#2563EB] bg-[#EFF6FF] px-5 py-2.5 text-sm font-bold text-[#1D4ED8] hover:bg-[#DBEAFE]"
               >
-                <div>
-                  <span className="font-display text-base text-[#17253B] sm:text-lg">
-                    {pkg.name}
-                  </span>
-                  {pkg.bonusLabel && (
-                    <p className="mt-0.5 text-xs font-bold text-[#D97706]">
-                      {pkg.featured ? `Favorit · ${pkg.bonusLabel}` : pkg.bonusLabel}
-                    </p>
-                  )}
-                  <p className="mt-1 hidden text-xs leading-snug text-[#526581] sm:block">
-                    {pkg.tagline}
-                  </p>
-                </div>
-
-                <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-1 border-t border-[#E6EFFA] pt-2">
-                  <span className="font-display text-lg text-[#1D4ED8] tabular-nums sm:text-xl">
-                    +{pkg.coins} Koin
-                  </span>
-                  <span className="font-mono text-sm font-semibold text-[#17253B] tabular-nums">
-                    {formatRupiah(pkg.priceIdr)}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Payment method buttons */}
-        <div className="mt-4">
-          <div className="flex items-center gap-1.5">
-            <CreditCard className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
-            <h3 className="font-display text-base text-[#17253B]">
-              Pilih cara bayar
-            </h3>
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                Buka Halaman Pembayaran BinderPay
+              </a>
+            )}
           </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {PAYMENT_METHODS.map((method) => {
-              const selected = paymentMethod === method.id;
+
+          {errorMsg && (
+            <div
+              className="mt-3.5 rounded-2xl bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
+              role="alert"
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E6EFFA] pt-4">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveOrder(null);
+                setErrorMsg(null);
+              }}
+              className="playful-press min-h-[44px] rounded-2xl px-4 py-2 text-sm font-bold text-[#526581] hover:bg-[#F1F5F9]"
+            >
+              Pilih Paket Lain
+            </button>
+            <button
+              type="button"
+              disabled={checking}
+              onClick={handleManualCheck}
+              className="playful-press inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#2563EB] px-5 py-2.5 font-display text-sm text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {checking ? 'Mengecek...' : 'Cek Status Bayar'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* Package picker */
+        <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">
+          <h2 className="font-display text-xl text-[#17253B] sm:text-2xl">
+            Isi Koin Buat Beresin PR
+          </h2>
+          <p className="mt-0.5 text-sm text-[#526581]">
+            Pilih paket yang pas — pembayaran diproses aman lewat BinderPay.
+          </p>
+
+          {paymentMode === 'sandbox-preview' && (
+            <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
+              <strong className="font-bold">Mode Simulasi:</strong> Kunci API BinderPay belum diisi, jadi kamu bisa langsung tes beli koin tanpa bayar beneran.
+            </div>
+          )}
+
+          <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+            {COIN_PACKAGES.map((pkg) => {
+              const active = pkg.id === activePkg.id;
               return (
                 <button
-                  key={method.id}
+                  key={pkg.id}
                   type="button"
-                  onClick={() => setPaymentMethod(method.id)}
-                  className={`playful-press min-h-[40px] rounded-xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
-                    selected
-                      ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                      : 'border-[#D9E8F7] bg-[#F8FBFF] text-[#334155] hover:border-[#93C5FD]'
+                  onClick={() => {
+                    setSelectedPkgId(pkg.id);
+                    setSuccessMsg(null);
+                    setErrorMsg(null);
+                  }}
+                  className={`playful-press flex flex-col justify-between rounded-2xl border-2 p-3 text-left transition-colors sm:p-4 ${
+                    active
+                      ? 'border-[#2563EB] bg-[#F2F8FF]'
+                      : 'border-[#E2ECF8] bg-white hover:border-[#93C5FD]'
                   }`}
                 >
-                  {method.label}
+                  <div>
+                    <span className="font-display text-base text-[#17253B] sm:text-lg">
+                      {pkg.name}
+                    </span>
+                    {pkg.bonusLabel && (
+                      <p className="mt-0.5 text-xs font-bold text-[#D97706]">
+                        {pkg.featured ? `Favorit · ${pkg.bonusLabel}` : pkg.bonusLabel}
+                      </p>
+                    )}
+                    <p className="mt-1 hidden text-xs leading-snug text-[#526581] sm:block">
+                      {pkg.tagline}
+                    </p>
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-1 border-t border-[#E6EFFA] pt-2">
+                    <span className="font-display text-lg text-[#1D4ED8] tabular-nums sm:text-xl">
+                      +{pkg.coins} Koin
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-[#17253B] tabular-nums">
+                      {formatRupiah(pkg.priceIdr)}
+                    </span>
+                  </div>
                 </button>
               );
             })}
           </div>
-          <p className="mt-1.5 text-xs text-[#526581]">
-            {PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.note}
-          </p>
-        </div>
 
-        {successMsg && (
-          <div
-            className="mt-3.5 flex items-start gap-2 rounded-2xl bg-[#ECFDF5] px-4 py-3 text-sm font-semibold text-[#065F46] ring-1 ring-[#A7F3D0]"
-            role="status"
-          >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div
-            className="mt-3.5 rounded-2xl bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
-            role="alert"
-          >
-            {errorMsg}
-          </div>
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E6EFFA] pt-4">
-          <div>
-            <p className="text-xs text-[#526581]">Total bayar</p>
-            <p className="font-display text-xl text-[#17253B] tabular-nums">
-              {formatRupiah(activePkg.priceIdr)}{' '}
-              <span className="text-sm font-semibold text-[#526581]">
-                (+{activePkg.coins} Koin)
-              </span>
+          {/* Payment method buttons */}
+          <div className="mt-4">
+            <div className="flex items-center gap-1.5">
+              <CreditCard className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+              <h3 className="font-display text-base text-[#17253B]">
+                Pilih cara bayar
+              </h3>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {PAYMENT_METHODS.map((method) => {
+                const selected = paymentMethod === method.id;
+                return (
+                  <button
+                    key={method.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(method.id)}
+                    className={`playful-press min-h-[40px] rounded-xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                      selected
+                        ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                        : 'border-[#D9E8F7] bg-[#F8FBFF] text-[#334155] hover:border-[#93C5FD]'
+                    }`}
+                  >
+                    {method.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-xs text-[#526581]">
+              {PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.note}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={buying}
-            onClick={handleCheckout}
-            className="playful-press inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-base text-white shadow-sm hover:bg-[#1D4ED8] disabled:opacity-50 sm:w-auto whitespace-nowrap shrink-0"
-          >
-            {buying ? 'Memproses...' : `Beli ${activePkg.name}`}
-          </button>
+
+          {successMsg && (
+            <div
+              className="mt-3.5 flex items-start gap-2 rounded-2xl bg-[#ECFDF5] px-4 py-3 text-sm font-semibold text-[#065F46] ring-1 ring-[#A7F3D0]"
+              role="status"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div
+              className="mt-3.5 rounded-2xl bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#991B1B] ring-1 ring-[#FECACA]"
+              role="alert"
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E6EFFA] pt-4">
+            <div>
+              <p className="text-xs text-[#526581]">Total bayar</p>
+              <p className="font-display text-xl text-[#17253B] tabular-nums">
+                {formatRupiah(activePkg.priceIdr)}{' '}
+                <span className="text-sm font-semibold text-[#526581]">
+                  (+{activePkg.coins} Koin)
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={buying}
+              onClick={handleCheckout}
+              className="playful-press inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#2563EB] px-6 py-2.5 font-display text-base text-white shadow-sm hover:bg-[#1D4ED8] disabled:opacity-50 sm:w-auto whitespace-nowrap shrink-0"
+            >
+              {buying
+                ? 'Menyiapkan Pembayaran...'
+                : paymentMode === 'binderpay'
+                  ? 'Bayar via BinderPay'
+                  : `Beli ${activePkg.name}`}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Transaction ledger */}
       <div className="rounded-3xl bg-white p-5 shadow-[0_8px_24px_-12px_rgba(37,99,235,0.12)] ring-1 ring-[#D9E8F7] sm:p-6">

@@ -4,7 +4,11 @@ import {
   ChevronDown,
   Coins,
   Crop,
+  Eye,
+  EyeOff,
   ImagePlus,
+  Lock,
+  Phone,
   Send,
   Sun,
   X,
@@ -18,12 +22,13 @@ import { HistoryView } from './components/HistoryView.tsx';
 import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { SolutionCard } from './components/SolutionCard.tsx';
-import { SOLVE_COST_COINS } from './shared/coins.ts';
+import { SOLVE_COST_COINS, WELCOME_BONUS_COINS } from './shared/coins.ts';
 import type {
   CoinTransaction,
   HomeworkInputMode,
   HomeworkSession,
   PaymentMethodId,
+  PaymentOrder,
   StudentProfile,
   SubjectOption,
 } from './shared/types.ts';
@@ -167,12 +172,17 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [student, setStudent] = useState<StudentProfile | null>(null);
 
-  // Onboarding form (empty name, click-to-open grade picker)
+  // Onboarding & login form (WhatsApp + password)
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
   const [regName, setRegName] = useState('');
   const [regGrade, setRegGrade] = useState('');
+  const [regWhatsApp, setRegWhatsApp] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [gradePickerOpen, setGradePickerOpen] = useState(false);
   const [regSubmitting, setRegSubmitting] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
+  const [regErrorCode, setRegErrorCode] = useState<string | null>(null);
 
   // Navigation & simplified single-screen homework workflow
   const [activeView, setActiveView] = useState<ActiveView>('work');
@@ -207,7 +217,7 @@ export function App() {
   // Coin wallet state
   const [coinTx, setCoinTx] = useState<CoinTransaction[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
-  const [paymentMode, setPaymentMode] = useState<'sandbox-preview' | 'gateway'>('sandbox-preview');
+  const [paymentMode, setPaymentMode] = useState<'sandbox-preview' | 'binderpay'>('sandbox-preview');
 
   // Profile modal
   const [profileOpen, setProfileOpen] = useState(false);
@@ -231,7 +241,7 @@ export function App() {
       const data = await apiRequest<{
         coins: number;
         transactions: CoinTransaction[];
-        paymentMode: 'sandbox-preview' | 'gateway';
+        paymentMode: 'sandbox-preview' | 'binderpay';
       }>('/api/coins/wallet');
       setCoinTx(Array.isArray(data.transactions) ? data.transactions : []);
       if (data.paymentMode) setPaymentMode(data.paymentMode);
@@ -272,26 +282,54 @@ export function App() {
 
   const activeSubject = selectedSubject ?? student?.subjects[0] ?? null;
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
-    if (regName.trim().length < 2) {
-      setRegError('Isi nama kamu minimal 2 huruf ya.');
+    setRegErrorCode(null);
+
+    if (authMode === 'register') {
+      if (regName.trim().length < 2) {
+        setRegError('Isi nama kamu minimal 2 huruf ya.');
+        return;
+      }
+      if (!regGrade.trim()) {
+        setRegError('Pilih kelas kamu dulu ya.');
+        return;
+      }
+    }
+    if (!regWhatsApp.trim()) {
+      setRegError('Isi nomor WhatsApp kamu dulu ya.');
       return;
     }
-    if (!regGrade.trim()) {
-      setRegError('Pilih kelas kamu dulu ya.');
+    if (regPassword.length < 6) {
+      setRegError(
+        authMode === 'register'
+          ? 'Buat password minimal 6 karakter biar akunmu aman ya!'
+          : 'Masukkan password akun kamu minimal 6 karakter ya.'
+      );
       return;
     }
+
     setRegSubmitting(true);
     try {
-      const data = await apiRequest<{ student: StudentProfile; sessionToken?: string }>(
-        '/api/student/register',
-        {
-          method: 'POST',
-          body: JSON.stringify({ name: regName.trim(), grade: regGrade.trim() }),
-        }
-      );
+      const endpoint = authMode === 'register' ? '/api/student/register' : '/api/student/login';
+      const payload =
+        authMode === 'register'
+          ? {
+              name: regName.trim(),
+              grade: regGrade.trim(),
+              whatsapp: regWhatsApp.trim(),
+              password: regPassword,
+            }
+          : {
+              whatsapp: regWhatsApp.trim(),
+              password: regPassword,
+            };
+
+      const data = await apiRequest<{ student: StudentProfile; sessionToken?: string }>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
       setStoredSessionToken(data.sessionToken);
       setStudent(data.student);
       setSelectedSubject(data.student.subjects[0] ?? null);
@@ -302,8 +340,18 @@ export function App() {
       setCurrentSession(null);
       setNeedsAuth(false);
       setSolveError(null);
+      setRegPassword('');
     } catch (err) {
-      setRegError(err instanceof Error ? err.message : 'Gagal menyimpan profil kamu.');
+      if (err instanceof ApiError && err.code) {
+        setRegErrorCode(err.code);
+      }
+      setRegError(
+        err instanceof Error
+          ? err.message
+          : authMode === 'register'
+            ? 'Gagal menyimpan profil kamu.'
+            : 'Gagal masuk ke akun kamu.'
+      );
     } finally {
       setRegSubmitting(false);
     }
@@ -326,8 +374,12 @@ export function App() {
     await apiRequest('/api/student/logout', { method: 'POST' }).catch(() => {});
     clearStoredSessionToken();
     setStudent(null);
+    setAuthMode('login');
     setRegName('');
     setRegGrade('');
+    setRegPassword('');
+    setRegError(null);
+    setRegErrorCode(null);
     setActiveView('work');
     setWorkStep('compose');
     setSelectedSubject(null);
@@ -554,21 +606,48 @@ export function App() {
     }
   };
 
-  const handleBuyPackage = async (packageId: string, method: PaymentMethodId) => {
+  const handleCreateCheckout = useCallback(
+    async (packageId: string, method: PaymentMethodId) => {
+      const data = await apiRequest<{
+        order: PaymentOrder | null;
+        coins: number;
+        transaction?: CoinTransaction | null;
+        isSandbox?: boolean;
+        paymentMode?: 'sandbox-preview' | 'binderpay';
+      }>('/api/coins/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ packageId, paymentMethod: method }),
+      });
+      if (data.paymentMode) setPaymentMode(data.paymentMode);
+      if (typeof data.coins === 'number') {
+        setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
+      }
+      if (data.transaction) {
+        setCoinTx((prev) => [data.transaction!, ...prev.filter((t) => t.id !== data.transaction!.id)]);
+        setNeedsCoins(false);
+        setSolveError(null);
+      }
+      return data;
+    },
+    []
+  );
+
+  const handleCheckOrderStatus = useCallback(async (orderId: string) => {
     const data = await apiRequest<{
+      order: PaymentOrder;
       coins: number;
-      transaction: CoinTransaction;
-    }>('/api/coins/topup', {
-      method: 'POST',
-      body: JSON.stringify({ packageId, paymentMethod: method }),
-    });
-    setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
-    if (data.transaction) {
-      setCoinTx((prev) => [data.transaction, ...prev]);
+      transaction?: CoinTransaction | null;
+    }>(`/api/coins/orders/${encodeURIComponent(orderId)}`);
+    if (typeof data.coins === 'number') {
+      setStudent((prev) => (prev ? { ...prev, coins: data.coins } : prev));
     }
-    setNeedsCoins(false);
-    setSolveError(null);
-  };
+    if (data.transaction) {
+      setCoinTx((prev) => [data.transaction!, ...prev.filter((t) => t.id !== data.transaction!.id)]);
+      setNeedsCoins(false);
+      setSolveError(null);
+    }
+    return data;
+  }, []);
 
   const openHistoryTab = () => {
     setActiveView('history');
@@ -721,64 +800,187 @@ export function App() {
             </p>
           </div>
         ) : !student ? (
-          /* Compact conversational onboarding — fits 1 locked mobile screen */
-          <section className="animate-calm-enter grid items-center gap-5 lg:grid-cols-12 lg:gap-10">
+          /* Compact conversational onboarding & login with WhatsApp + Password */
+          <section className="animate-calm-enter grid items-center gap-4 lg:grid-cols-12 lg:gap-10">
             <div className="lg:col-span-6">
-              <form onSubmit={handleRegister} className="space-y-6">
-                <h1 className="font-display text-[1.75rem] leading-[1.45] text-[#182233] sm:text-4xl lg:text-[2.5rem]">
-                  Hai, siapa nama kamu?{' '}
-                  <label htmlFor="onboarding-name" className="sr-only">
-                    Nama kamu
-                  </label>
-                  <input
-                    id="onboarding-name"
-                    type="text"
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    maxLength={60}
-                    autoComplete="given-name"
-                    placeholder=""
-                    className="inline-underline-input mx-1 inline-block w-40 max-w-full align-baseline font-display text-[1.75rem] sm:w-52 sm:text-4xl"
-                  />
-                  <br />
-                  kamu kelas berapa?{' '}
-                  <button
-                    type="button"
-                    onClick={() => setGradePickerOpen(true)}
-                    aria-label="Pilih kelas kamu"
-                    className="inline-underline-input mx-1 inline-flex min-w-[10.5rem] max-w-full items-center justify-between gap-1.5 align-baseline text-left font-display text-[1.75rem] sm:min-w-[13.5rem] sm:text-4xl"
-                  >
-                    <span className={regGrade ? 'text-[#1D4ED8]' : 'text-[#A8A095]'}>
-                      {regGrade || 'Pilih kelas'}
-                    </span>
-                    <ChevronDown className="h-6 w-6 shrink-0 text-[#5B6472]" aria-hidden="true" />
-                  </button>
-                </h1>
+              <div className="mb-3 inline-flex rounded-2xl bg-white p-1 ring-1 ring-[#E7E2D8]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setRegError(null);
+                    setRegErrorCode(null);
+                  }}
+                  className={`playful-press min-h-[38px] rounded-xl px-4 text-sm font-bold transition-colors ${
+                    authMode === 'register'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-[#5B6472] hover:text-[#182233]'
+                  }`}
+                >
+                  Daftar Baru
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setRegError(null);
+                    setRegErrorCode(null);
+                  }}
+                  className={`playful-press min-h-[38px] rounded-xl px-4 text-sm font-bold transition-colors ${
+                    authMode === 'login'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-[#5B6472] hover:text-[#182233]'
+                  }`}
+                >
+                  Masuk
+                </button>
+              </div>
 
-                {regError && (
-                  <p className="text-sm font-bold text-[#B91C1C]" role="alert">
-                    {regError}
-                  </p>
+              <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+                {authMode === 'register' ? (
+                  <h1 className="font-display text-[1.45rem] leading-[1.42] text-[#182233] sm:text-3xl lg:text-[2.15rem]">
+                    Hai, siapa nama kamu?{' '}
+                    <label htmlFor="onboarding-name" className="sr-only">
+                      Nama kamu
+                    </label>
+                    <input
+                      id="onboarding-name"
+                      type="text"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      maxLength={60}
+                      autoComplete="given-name"
+                      placeholder=""
+                      className="inline-underline-input mx-1 inline-block w-36 max-w-full align-baseline font-display text-[1.45rem] sm:w-48 sm:text-3xl"
+                    />
+                    <br />
+                    kamu kelas berapa?{' '}
+                    <button
+                      type="button"
+                      onClick={() => setGradePickerOpen(true)}
+                      aria-label="Pilih kelas kamu"
+                      className="inline-underline-input mx-1 inline-flex min-w-[9.5rem] max-w-full items-center justify-between gap-1 align-baseline text-left font-display text-[1.45rem] sm:min-w-[12.5rem] sm:text-3xl"
+                    >
+                      <span className={regGrade ? 'text-[#1D4ED8]' : 'text-[#A8A095]'}>
+                        {regGrade || 'Pilih kelas'}
+                      </span>
+                      <ChevronDown className="h-5 w-5 shrink-0 text-[#5B6472]" aria-hidden="true" />
+                    </button>
+                  </h1>
+                ) : (
+                  <h1 className="font-display text-[1.6rem] leading-[1.3] text-[#182233] sm:text-3xl lg:text-[2.25rem]">
+                    Yuk masuk lagi pakai nomor WhatsApp kamu!
+                  </h1>
                 )}
 
-                <div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="onboarding-whatsapp"
+                      className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#334155]"
+                    >
+                      <Phone className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                      Nomor WhatsApp
+                    </label>
+                    <input
+                      id="onboarding-whatsapp"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={regWhatsApp}
+                      onChange={(e) => setRegWhatsApp(e.target.value)}
+                      maxLength={20}
+                      placeholder="081234567890"
+                      className="min-h-[46px] w-full rounded-2xl border border-[#D9E8F7] bg-white px-3.5 py-2 text-base font-semibold text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="onboarding-password"
+                      className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#334155]"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="onboarding-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        maxLength={100}
+                        placeholder="Minimal 6 karakter"
+                        className="min-h-[46px] w-full rounded-2xl border border-[#D9E8F7] bg-white py-2 pl-3.5 pr-11 text-base font-semibold text-[#182233] placeholder-[#94A3B8] outline-none transition-colors focus:border-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[#5B6472] hover:text-[#182233]"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {regError && (
+                  <div
+                    className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#FEF2F2] px-3.5 py-2.5 text-sm font-bold text-[#B91C1C] ring-1 ring-[#FECACA]"
+                    role="alert"
+                  >
+                    <span>{regError}</span>
+                    {regErrorCode === 'WHATSAPP_EXISTS' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('login');
+                          setRegError(null);
+                          setRegErrorCode(null);
+                        }}
+                        className="underline decoration-2 underline-offset-2"
+                      >
+                        Masuk sekarang
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="submit"
                     disabled={regSubmitting}
-                    className="playful-press inline-flex min-h-[50px] items-center justify-center rounded-2xl bg-[#2563EB] px-7 py-3 font-display text-base text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="playful-press inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-[#2563EB] px-7 py-2.5 font-display text-base text-white shadow-[0_8px_20px_-8px_rgba(37,99,235,0.5)] hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {regSubmitting ? 'Menyiapkan...' : 'Mulai Belajar'}
+                    {regSubmitting
+                      ? authMode === 'register'
+                        ? 'Menyiapkan...'
+                        : 'Masuk...'
+                      : authMode === 'register'
+                        ? `Daftar & Mulai (+${WELCOME_BONUS_COINS} Koin)`
+                        : 'Masuk Sekarang'}
                   </button>
                 </div>
               </form>
             </div>
 
-            <div className="lg:col-span-6">
+            <div className="hidden lg:col-span-6 lg:block">
               <IllustrationFrame
                 src={ONBOARDING_ILLUSTRATION}
                 alt="Pelajar SD, SMP, dan SMA Indonesia tersenyum ceria di depan sekolah"
                 fallbackLabel="Siap belajar bareng hari ini!"
-                className="mx-auto max-h-[210px] sm:max-h-[280px] lg:max-h-none"
+                className="mx-auto"
+              />
+            </div>
+
+            <div className="lg:hidden">
+              <IllustrationFrame
+                src={ONBOARDING_ILLUSTRATION}
+                alt="Pelajar SD, SMP, dan SMA Indonesia tersenyum ceria di depan sekolah"
+                fallbackLabel="Siap belajar bareng hari ini!"
+                className="mx-auto max-h-[160px] sm:max-h-[220px]"
               />
             </div>
           </section>
@@ -817,7 +1019,8 @@ export function App() {
               transactions={coinTx}
               loading={walletLoading}
               paymentMode={paymentMode}
-              onBuyPackage={handleBuyPackage}
+              onCreateCheckout={handleCreateCheckout}
+              onCheckOrderStatus={handleCheckOrderStatus}
               onBackToStudy={() => setActiveView('work')}
             />
           </div>

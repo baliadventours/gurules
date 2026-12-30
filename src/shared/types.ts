@@ -16,6 +16,7 @@ export interface SubjectOption {
 export interface StudentProfile {
   id: string;
   name: string;
+  whatsapp?: string | null;
   gradeRaw: string;
   stage: EducationStage;
   fase: string;
@@ -49,6 +50,31 @@ export interface CoinTransaction {
   priceIdr?: number | null;
   isSandbox?: boolean;
   createdAt: string;
+}
+
+export type PaymentOrderStatus = 'pending' | 'paid' | 'expired' | 'failed';
+
+export interface PaymentOrder {
+  id: string;
+  partnerRef: string;
+  externalRef?: string | null;
+  studentId: string;
+  packageId: string;
+  packageName: string;
+  coins: number;
+  amountIdr: number;
+  paymentMethod: PaymentMethodId;
+  provider: 'binderpay' | 'sandbox';
+  status: PaymentOrderStatus;
+  qrString?: string | null;
+  vaNumber?: string | null;
+  vaBank?: string | null;
+  paymentUrl?: string | null;
+  isSandbox: boolean;
+  expiresAt?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SolutionStep {

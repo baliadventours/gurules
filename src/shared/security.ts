@@ -194,3 +194,104 @@ export function sanitizeText(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.replace(/\0/g, '').trim().slice(0, maxLen);
 }
+
+/**
+ * Normalizes Indonesian WhatsApp numbers (08xx, +628xx, 628xx, 8xx) to canonical 628xxxxxxxxx.
+ * Returns null if the number is invalid.
+ */
+export function normalizeWhatsApp(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let digits = raw.replace(/[^\d+]/g, '');
+  if (digits.startsWith('+')) digits = digits.slice(1);
+  digits = digits.replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.startsWith('0')) {
+    digits = `62${digits.slice(1)}`;
+  } else if (digits.startsWith('8')) {
+    digits = `62${digits}`;
+  }
+  if (!/^628\d{8,13}$/.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+export function formatWhatsAppDisplay(whatsapp?: string | null): string {
+  if (!whatsapp) return '';
+  const digits = whatsapp.replace(/\D/g, '');
+  const local = digits.startsWith('62') ? `0${digits.slice(2)}` : digits;
+  if (local.length >= 10) {
+    return `${local.slice(0, 4)}-${local.slice(4, 8)}-${local.slice(8)}`;
+  }
+  return local;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!hex || hex.length % 2 !== 0 || !/^[a-f0-9]+$/i.test(hex)) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+const PASSWORD_ITERATIONS = 100_000;
+const PASSWORD_KEY_BITS = 256;
+
+export async function hashPassword(
+  password: string,
+  saltHex?: string
+): Promise<{ hash: string; salt: string }> {
+  const saltBytes = saltHex ? hexToBytes(saltHex) : null;
+  const salt = saltBytes ?? crypto.getRandomValues(new Uint8Array(16));
+  const saltArray = new Uint8Array(salt);
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltArray,
+      iterations: PASSWORD_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    PASSWORD_KEY_BITS
+  );
+  return {
+    hash: bytesToHex(new Uint8Array(derived)),
+    salt: bytesToHex(saltArray),
+  };
+}
+
+export async function verifyPassword(
+  password: string,
+  storedHash: string | null | undefined,
+  storedSalt: string | null | undefined
+): Promise<boolean> {
+  if (!password || !storedHash || !storedSalt) return false;
+  const expected = hexToBytes(storedHash);
+  if (!expected) return false;
+  const derived = await hashPassword(password, storedSalt);
+  const actual = hexToBytes(derived.hash);
+  if (!actual) return false;
+  return timingSafeEqualBytes(actual, expected);
+}
+
