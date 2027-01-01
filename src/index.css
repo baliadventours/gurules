@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Sniglet", "Nunito", ui-rounded, ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-chat-display: "Plus Jakarta Sans", "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Nunito", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-admin: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
@@ -18,8 +19,8 @@
     touch-action: manipulation;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    background-color: #FBF9F4;
-    color: #182233;
+    background-color: #FFF4E4;
+    color: #1C1612;
   }
 
   body {
@@ -29,10 +30,10 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  h1, h2, h3, .font-display {
+  h1, h2, h3, .font-display, .font-chat-display {
     font-family: var(--font-display);
     text-wrap: balance;
-    letter-spacing: 0.005em;
+    letter-spacing: -0.02em;
   }
 
   button, a, input, textarea, select {
@@ -40,7 +41,7 @@
   }
 }
 
-/* Scoped modern typography for the Admin Dashboard (overrides playful student Sniglet/Nunito) */
+/* Scoped modern typography for the Admin Dashboard (unchanged) */
 .admin-shell {
   font-family: var(--font-admin);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -65,10 +66,55 @@
   }
 }
 
-/* Grounded sunlit-paper & warm peach-orange backdrop harmonized with Guru Les palette */
-.sky-daylight-canvas {
-  background-color: #FBF9F4;
-  background-image: linear-gradient(180deg, #FFF3E6 0%, #FBF9F4 36%, #FBF9F4 100%);
+/* Bolo-inspired warm orange canvases matched to generated mascot backgrounds */
+.sky-daylight-canvas,
+.bolo-chat-canvas {
+  background-color: #FEEED8;
+  background-image: linear-gradient(180deg, #FFF5E8 0%, #FEEED8 55%, #FDE9CE 100%);
+}
+
+.bolo-hero-canvas {
+  background-color: #9A3412;
+  background-image: linear-gradient(180deg, #8C3007 0%, #B8430A 44%, #F2DFCE 76%, #FBF3EB 100%);
+}
+
+.bolo-camera-canvas {
+  background-color: #9A3412;
+  background-image: linear-gradient(180deg, #8D3104 0%, #BD470B 48%, #F4EAE1 80%, #FAF3EC 100%);
+}
+
+.bolo-step-canvas {
+  background-color: #8D2E04;
+  background-image: linear-gradient(180deg, #852A02 0%, #A93B08 75%, #C8560F 100%);
+}
+
+.bolo-celebrate-canvas {
+  background-color: #FEEED8;
+  background-image: linear-gradient(180deg, #FFF6EA 0%, #FEEED8 60%, #FDE8CC 100%);
+}
+
+/* Soft edge masking so generated studio backdrops melt invisibly into page gradients */
+.mascot-blend-vertical {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 14%, black 88%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, black 14%, black 88%, transparent 100%);
+}
+
+.mascot-blend-radial {
+  -webkit-mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 60%, transparent 100%);
+  mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 60%, transparent 100%);
+}
+
+.mascot-blend-top {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 16%, black 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, black 16%, black 100%);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .inline-underline-input {
@@ -87,10 +133,11 @@
 }
 
 .playful-press {
-  transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1),
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 150ms ease,
     border-color 150ms ease,
-    box-shadow 150ms ease;
+    box-shadow 150ms ease,
+    opacity 150ms ease;
 }
 
 .playful-press:active {
@@ -110,7 +157,7 @@
 @keyframes calm-fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -119,12 +166,62 @@
 }
 
 .animate-calm-enter {
-  animation: calm-fade-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: calm-fade-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-slide-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bolo-dot-pulse {
+  0%, 80%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.animate-bolo-dot-1 {
+  animation: bolo-dot-pulse 1.3s ease-in-out infinite;
+}
+.animate-bolo-dot-2 {
+  animation: bolo-dot-pulse 1.3s ease-in-out 0.18s infinite;
+}
+.animate-bolo-dot-3 {
+  animation: bolo-dot-pulse 1.3s ease-in-out 0.36s infinite;
+}
+
+@keyframes mascot-breathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.animate-mascot-breathe {
+  animation: mascot-breathe 3.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-gentle-progress,
-  .animate-calm-enter {
+  .animate-calm-enter,
+  .animate-sheet-up,
+  .animate-bolo-dot-1,
+  .animate-bolo-dot-2,
+  .animate-bolo-dot-3,
+  .animate-mascot-breathe {
     animation: none;
   }
   .playful-press:active {

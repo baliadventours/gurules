@@ -3,20 +3,20 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
-  ChevronDown,
   Coins,
   Eye,
   EyeOff,
-  KeyRound,
+  Loader2,
   MessageCircle,
-  Sun,
 } from 'lucide-react';
+import { GRADE_PICKER_GROUPS } from '../shared/curriculum.ts';
 import { formatWhatsAppDisplay, normalizeWhatsApp } from '../shared/security.ts';
-import type { StudentProfile } from '../shared/types.ts';
-import { GradePickerModal } from './GradePickerModal.tsx';
+import type { EducationStage, StudentProfile } from '../shared/types.ts';
+import { MASCOT_IMAGES } from './MascotAssets.ts';
 
-export type StudentAuthMode = 'register' | 'login' | 'forgot';
+export type StudentAuthMode = 'welcome' | 'register' | 'login' | 'forgot';
 
 export interface RegisterPayload {
   name: string;
@@ -36,113 +36,78 @@ export interface PasswordResetConfirmPayload {
   newPassword: string;
 }
 
-interface AuthIllustrationProps {
-  src: string;
-  alt: string;
-  fallbackLabel: string;
-  className?: string;
-}
-
-const AuthIllustration: React.FC<AuthIllustrationProps> = ({
-  src,
-  alt,
-  fallbackLabel,
-  className = '',
-}) => {
-  const [broken, setBroken] = useState(false);
-
-  if (broken) {
-    return (
-      <div
-        className={`flex aspect-[4/3] w-full flex-col items-center justify-center rounded-[28px] bg-[#FFF4E8] px-6 text-center text-[#C2410C] ${className}`}
-      >
-        <Sun className="h-10 w-10 text-[#F97316]" aria-hidden="true" />
-        <p className="mt-3 font-display text-lg font-bold">{fallbackLabel}</p>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={`overflow-hidden rounded-[28px] bg-[#FFF4E8] ring-1 ring-[#FED7AA] ${className}`}
-    >
-      <img
-        src={src}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        className="aspect-[4/3] h-full w-full object-cover"
-        onError={() => setBroken(true)}
-      />
-    </div>
-  );
-};
-
 interface StudentAuthViewProps {
-  initialMode: 'register' | 'login';
+  initialMode: 'welcome' | 'register' | 'login';
+  appName: string;
   welcomeBonusCoins: number;
-  illustrationSrc: string;
+  illustrationSrc?: string;
   onRegister: (payload: RegisterPayload) => Promise<void>;
   onLogin: (payload: LoginPayload) => Promise<void>;
   onRequestPasswordReset: (whatsapp: string) => Promise<{ cooldownSeconds?: number }>;
   onConfirmPasswordReset: (payload: PasswordResetConfirmPayload) => Promise<void>;
 }
 
+const SHEET_INPUT_CLASS =
+  'w-full h-14 rounded-2xl border border-[#E5D5C5] bg-[#FFFDF9] px-4 text-base font-bold text-[#1C1612] placeholder:font-normal placeholder:text-[#A89A8E] outline-none transition-colors focus:border-[#F97316] focus:bg-white focus:ring-2 focus:ring-[#F97316]/15';
+
 export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
   initialMode,
+  appName,
   welcomeBonusCoins,
-  illustrationSrc,
   onRegister,
   onLogin,
   onRequestPasswordReset,
   onConfirmPasswordReset,
 }) => {
   const [mode, setMode] = useState<StudentAuthMode>(initialMode);
-  const [registerStep, setRegisterStep] = useState<1 | 2>(1);
+  const [registerStep, setRegisterStep] = useState<1 | 2 | 3 | 4>(1);
   const [resetStep, setResetStep] = useState<1 | 2>(1);
 
   const [name, setName] = useState('');
   const [grade, setGrade] = useState('');
+  const [activeStage, setActiveStage] = useState<EducationStage>('SMP');
   const [whatsapp, setWhatsapp] = useState('');
   const [password, setPassword] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const [gradePickerOpen, setGradePickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [welcomeBroken, setWelcomeBroken] = useState(false);
+  const [peekingBroken, setPeekingBroken] = useState(false);
 
-  const passwordInputRef = useRef<HTMLInputElement | null>(null);
-  const whatsappInputRef = useRef<HTMLInputElement | null>(null);
-  const otpInputRef = useRef<HTMLInputElement | null>(null);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const waRef = useRef<HTMLInputElement | null>(null);
+  const pwRef = useRef<HTMLInputElement | null>(null);
+  const otpRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setMode(initialMode);
-    if (initialMode === 'register') {
-      setRegisterStep(1);
-    }
+    if (initialMode === 'register') setRegisterStep(1);
   }, [initialMode]);
 
   useEffect(() => {
-    if (mode === 'register' && registerStep === 2) {
-      const timer = window.setTimeout(() => {
-        passwordInputRef.current?.focus();
-      }, 120);
-      return () => window.clearTimeout(timer);
+    if (mode === 'register') {
+      const t = window.setTimeout(() => {
+        if (registerStep === 1) nameRef.current?.focus();
+        if (registerStep === 3) waRef.current?.focus();
+        if (registerStep === 4) pwRef.current?.focus();
+      }, 180);
+      return () => window.clearTimeout(t);
     }
-  }, [mode, registerStep]);
-
-  useEffect(() => {
+    if (mode === 'login') {
+      const t = window.setTimeout(() => waRef.current?.focus(), 180);
+      return () => window.clearTimeout(t);
+    }
     if (mode === 'forgot' && resetStep === 2) {
-      const timer = window.setTimeout(() => {
-        otpInputRef.current?.focus();
-      }, 120);
-      return () => window.clearTimeout(timer);
+      const t = window.setTimeout(() => otpRef.current?.focus(), 180);
+      return () => window.clearTimeout(t);
     }
-  }, [mode, resetStep]);
+  }, [mode, registerStep, resetStep]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -152,54 +117,77 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
-  const switchMode = (nextMode: StudentAuthMode) => {
-    setMode(nextMode);
+  const switchMode = (next: StudentAuthMode) => {
+    setMode(next);
     setError(null);
     setErrorCode(null);
     setSuccessNotice(null);
     setShowPassword(false);
-    if (nextMode === 'register') {
-      setRegisterStep(1);
-    } else if (nextMode === 'login') {
-      setPassword('');
-    } else {
+    if (next === 'register') setRegisterStep(1);
+    if (next === 'login') setPassword('');
+    if (next === 'forgot') {
       setResetStep(1);
       setResetCode('');
       setNewPassword('');
     }
   };
 
-  const handleStep1Continue = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleBack = () => {
     setError(null);
     setErrorCode(null);
-
-    if (name.trim().length < 2) {
-      setError('Isi nama kamu minimal 2 huruf dulu ya!');
+    if (mode === 'register' && registerStep > 1) {
+      setRegisterStep((s) => (s - 1) as 1 | 2 | 3 | 4);
       return;
     }
-    if (!grade.trim()) {
-      setError('Pilih kelas kamu dulu ya!');
-      setGradePickerOpen(true);
+    if (mode === 'forgot' && resetStep === 2) {
+      setResetStep(1);
       return;
     }
-    if (!normalizeWhatsApp(whatsapp)) {
-      setError('Nomor WA belum valid nih. Contoh: 081234567890');
-      whatsappInputRef.current?.focus();
+    if (mode === 'forgot') {
+      switchMode('login');
       return;
     }
-
-    setRegisterStep(2);
+    switchMode('welcome');
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handleRegisterStepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setErrorCode(null);
 
+    if (registerStep === 1) {
+      if (name.trim().length < 2) {
+        setError('Tulis nama panggilan kamu minimal 2 huruf ya.');
+        nameRef.current?.focus();
+        return;
+      }
+      setRegisterStep(2);
+      return;
+    }
+
+    if (registerStep === 2) {
+      if (!grade.trim()) {
+        setError('Pilih kelas kamu dulu ya.');
+        return;
+      }
+      setRegisterStep(3);
+      return;
+    }
+
+    if (registerStep === 3) {
+      if (!normalizeWhatsApp(whatsapp)) {
+        setError('Nomor WA belum valid. Contoh: 081234567890');
+        waRef.current?.focus();
+        return;
+      }
+      setRegisterStep(4);
+      return;
+    }
+
+    // Step 4 — register!
     if (password.length < 6) {
-      setError('Buat kata sandi minimal 6 karakter biar akunmu aman ya!');
-      passwordInputRef.current?.focus();
+      setError('Buat kata sandi minimal 6 karakter biar akunmu aman ya.');
+      pwRef.current?.focus();
       return;
     }
 
@@ -217,7 +205,7 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
           ? err.code
           : null;
       setErrorCode(code);
-      setError(err instanceof Error ? err.message : 'Gagal mendaftar. Coba lagi sebentar ya!');
+      setError(err instanceof Error ? err.message : 'Gagal mendaftar. Coba lagi sebentar ya.');
     } finally {
       setSubmitting(false);
     }
@@ -231,6 +219,7 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
 
     if (!normalizeWhatsApp(whatsapp)) {
       setError('Isi nomor WA kamu yang terdaftar dulu ya. Contoh: 081234567890');
+      waRef.current?.focus();
       return;
     }
     if (password.length < 6) {
@@ -240,17 +229,9 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
 
     setSubmitting(true);
     try {
-      await onLogin({
-        whatsapp: whatsapp.trim(),
-        password,
-      });
+      await onLogin({ whatsapp: whatsapp.trim(), password });
     } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
-          ? err.code
-          : null;
-      setErrorCode(code);
-      setError(err instanceof Error ? err.message : 'Gagal masuk ke akun kamu.');
+      setError(err instanceof Error ? err.message : 'Nomor WA atau kata sandi kurang tepat.');
     } finally {
       setSubmitting(false);
     }
@@ -259,22 +240,19 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
   const handleRequestResetOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
-    setErrorCode(null);
     setSuccessNotice(null);
-
     if (!normalizeWhatsApp(whatsapp)) {
       setError('Isi nomor WA yang terdaftar dulu ya. Contoh: 081234567890');
       return;
     }
-
     setSubmitting(true);
     try {
       const res = await onRequestPasswordReset(whatsapp.trim());
       setResendCooldown(res.cooldownSeconds ?? 60);
       setResetStep(2);
-      setSuccessNotice('Kode verifikasi 6 digit sudah dikirim ke WhatsApp kamu. Cek chat WA ya!');
+      setSuccessNotice('Kode 6 digit sudah dikirim ke WhatsApp kamu. Cek chat WA ya!');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengirim kode verifikasi ke WhatsApp.');
+      setError(err instanceof Error ? err.message : 'Gagal mengirim kode ke WhatsApp.');
     } finally {
       setSubmitting(false);
     }
@@ -283,20 +261,17 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
   const handleConfirmReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setErrorCode(null);
     setSuccessNotice(null);
-
     const cleanCode = resetCode.replace(/\D/g, '');
     if (!/^\d{6}$/.test(cleanCode)) {
-      setError('Masukkan 6 digit kode verifikasi dari WhatsApp kamu ya.');
-      otpInputRef.current?.focus();
+      setError('Masukkan 6 digit kode verifikasi dari WhatsApp.');
+      otpRef.current?.focus();
       return;
     }
     if (newPassword.length < 6) {
-      setError('Buat kata sandi baru minimal 6 karakter ya!');
+      setError('Kata sandi baru minimal 6 karakter ya.');
       return;
     }
-
     setSubmitting(true);
     try {
       await onConfirmPasswordReset({
@@ -309,7 +284,7 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
       setResetCode('');
       setNewPassword('');
       setResetStep(1);
-      setSuccessNotice('Kata sandi berhasil diperbarui! Sekarang masuk pakai kata sandi barumu ya.');
+      setSuccessNotice('Kata sandi berhasil diganti! Yuk masuk pakai sandi baru.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui kata sandi.');
     } finally {
@@ -318,107 +293,428 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
   };
 
   const formattedWa = formatWhatsAppDisplay(normalizeWhatsApp(whatsapp) ?? whatsapp);
+  const currentGroup =
+    GRADE_PICKER_GROUPS.find((g) => g.stage === activeStage) ?? GRADE_PICKER_GROUPS[1];
 
-  return (
-    <>
-      <section className="animate-calm-enter grid items-center gap-6 lg:grid-cols-12 lg:gap-10">
-        <div className="lg:col-span-7">
-          {/* Interactive mode switcher (Daftar Baru / Masuk) */}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Pilih mode akun"
-              className="inline-flex rounded-2xl bg-white p-1 ring-1 ring-[#FED7AA]"
-            >
+  /* =========================================================================
+   * WELCOME HERO SCREEN (IMG_7202 style — warm burnt-orange gradient + mascot)
+   * ======================================================================= */
+  if (mode === 'welcome') {
+    return (
+      <div className="bolo-hero-canvas flex h-[100dvh] w-full flex-col overflow-y-auto overscroll-contain text-white">
+        <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-10">
+          {/* Brand minimal mark */}
+          <div className="flex items-center justify-between lg:col-span-12 lg:self-start lg:pt-4">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/pwa-192x192.png"
+                alt={appName}
+                className="h-9 w-9 rounded-xl object-cover ring-1 ring-white/25"
+              />
+              <span className="font-display text-base font-bold tracking-tight text-white">
+                {appName}
+              </span>
+            </div>
+            <span className="text-xs font-semibold text-white/75">
+              SD · SMP · SMA · SMK
+            </span>
+          </div>
+
+          {/* Left copy + actions on desktop / Top copy on mobile */}
+          <div className="mt-6 flex flex-col lg:col-span-6 lg:mt-0 lg:justify-center">
+            <h1 className="font-display text-[2.4rem] leading-[1.06] font-medium tracking-tight text-white sm:text-[3.1rem] lg:text-[3.6rem]">
+              Hai,
+              <br />
+              aku {appName}.
+            </h1>
+            <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[#FFEDD5]/90 sm:text-base lg:mt-4">
+              Teman santai beresin PR kamu. Foto soal atau ngobrol langsung, langsung paham langkah
+              demi langkah.
+            </p>
+
+            {/* Desktop buttons */}
+            <div className="mt-8 hidden max-w-sm space-y-3 lg:block">
               <button
                 type="button"
-                role="tab"
-                aria-selected={mode === 'register'}
                 onClick={() => switchMode('register')}
-                className={`playful-press min-h-[40px] rounded-xl px-4 text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-[#F97316] text-white'
-                    : 'text-[#64748B] hover:text-[#182233]'
-                }`}
+                className="playful-press flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_14px_30px_-10px_rgba(28,22,18,0.5)] hover:bg-[#2C231D] cursor-pointer"
               >
-                Daftar Baru
+                <span>Daftar Baru</span>
+                <span className="text-white/60">·</span>
+                <span className="inline-flex items-center gap-1 text-[#FDBA74] tabular-nums">
+                  <Coins className="h-4 w-4" aria-hidden="true" />
+                  Gratis {welcomeBonusCoins} Koin
+                </span>
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={mode === 'login' || mode === 'forgot'}
                 onClick={() => switchMode('login')}
-                className={`playful-press min-h-[40px] rounded-xl px-4 text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  mode === 'login' || mode === 'forgot'
-                    ? 'bg-[#F97316] text-white'
-                    : 'text-[#64748B] hover:text-[#182233]'
-                }`}
+                className="playful-press flex min-h-[52px] w-full items-center justify-center rounded-full bg-white px-6 text-[15px] font-bold text-[#1C1612] shadow-sm hover:bg-[#FFF7ED] cursor-pointer"
               >
-                Masuk
+                Masuk dengan WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('forgot')}
+                className="block w-full pt-1 text-center text-sm font-bold text-[#7C2D12] hover:underline cursor-pointer lg:text-white/85"
+              >
+                Lupa kata sandi?
               </button>
             </div>
+          </div>
 
-            {mode === 'register' && (
-              <p className="text-xs font-bold text-[#9A3412]/70 tabular-nums">
-                Langkah {registerStep} dari 2
-              </p>
-            )}
-            {mode === 'forgot' && (
-              <p className="text-xs font-bold text-[#9A3412]/70 tabular-nums">
-                Reset via WA · Langkah {resetStep} dari 2
-              </p>
+          {/* Centerpiece mascot */}
+          <div className="relative my-3 flex min-h-0 flex-1 items-center justify-center lg:col-span-6 lg:my-0">
+            {welcomeBroken ? (
+              <div className="flex h-56 w-56 items-center justify-center rounded-full bg-white/15">
+                <Coins className="h-16 w-16 text-[#FDBA74]" aria-hidden="true" />
+              </div>
+            ) : (
+              <img
+                src={MASCOT_IMAGES.welcomeBowl}
+                alt="Maskot Guru Les melambai ramah dari cangkir belajar"
+                referrerPolicy="no-referrer"
+                onError={() => setWelcomeBroken(true)}
+                className="animate-mascot-breathe max-h-[46dvh] w-auto max-w-[330px] object-contain select-none mascot-blend-vertical sm:max-h-[52dvh] lg:max-h-[68dvh] lg:max-w-[440px]"
+              />
             )}
           </div>
 
-          {mode === 'register' && registerStep === 1 && (
-            <form
-              key="register-step-1"
-              onSubmit={handleStep1Continue}
-              className="animate-calm-enter space-y-6"
-              noValidate
+          {/* Mobile bottom stacked CTAs */}
+          <div className="mx-auto w-full max-w-sm space-y-2.5 pt-1 lg:hidden">
+            <button
+              type="button"
+              onClick={() => switchMode('register')}
+              className="playful-press flex min-h-[54px] w-full items-center justify-center gap-1.5 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_12px_26px_-10px_rgba(28,22,18,0.5)] hover:bg-[#2C231D] cursor-pointer"
             >
-              <p className="text-sm font-extrabold text-[#EA580C] sm:text-base">
-                Baru download aplikasi Guru Les ya? Daftar dulu yuk!
-              </p>
+              <span>Daftar Baru</span>
+              <span className="text-white/50">·</span>
+              <span className="text-[#FDBA74] tabular-nums">Gratis {welcomeBonusCoins} Koin</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className="playful-press flex min-h-[52px] w-full items-center justify-center rounded-full bg-white px-6 text-[15px] font-bold text-[#1C1612] shadow-sm hover:bg-[#FFF7ED] cursor-pointer"
+            >
+              Masuk dengan WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('forgot')}
+              className="flex min-h-[40px] w-full items-center justify-center text-sm font-bold text-[#7C2D12] hover:underline cursor-pointer"
+            >
+              Lupa kata sandi?
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-              <h1 className="font-display text-[1.4rem] leading-[1.78] text-[#182233] sm:text-[1.85rem] lg:text-[2rem]">
-                Nama kamu siapa?{' '}
-                <label htmlFor="reg-name" className="sr-only">
-                  Nama kamu
-                </label>
-                <input
-                  id="reg-name"
-                  type="text"
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  maxLength={60}
-                  autoComplete="given-name"
-                  placeholder="tulis namamu"
-                  className="inline-underline-input mx-1 inline-block w-36 max-w-full align-baseline font-display text-[1.4rem] placeholder:text-[#C5B9AB] sm:w-48 sm:text-[1.85rem]"
-                />{' '}
-                dan kelas berapa?{' '}
+  /* =========================================================================
+   * STEP-BY-STEP PEEKING SHEET (IMG_7203 style — Register / Login / Forgot)
+   * ======================================================================= */
+  const totalSegments = mode === 'register' ? 4 : mode === 'forgot' ? 2 : 1;
+  const filledSegments =
+    mode === 'register' ? registerStep : mode === 'forgot' ? resetStep : 1;
+
+  const headerTitle =
+    mode === 'register'
+      ? registerStep === 1
+        ? 'Nama kamu\nsiapa?'
+        : registerStep === 2
+          ? 'Kelas berapa\nsekarang?'
+          : registerStep === 3
+            ? 'Nomor WA\nkamu berapa?'
+            : `Buat kata sandi\nkamu ya, ${name.trim().split(' ')[0] || 'teman'}.`
+      : mode === 'login'
+        ? 'Selamat datang\nkembali.'
+        : resetStep === 1
+          ? 'Lupa kata sandi?\nTenang ya.'
+          : 'Masukkan kode\ndari WhatsApp.';
+
+  return (
+    <div className="bolo-step-canvas flex h-[100dvh] w-full flex-col overflow-hidden text-white">
+      <div className="mx-auto flex h-full w-full max-w-md flex-col">
+        {/* Top bar + thin progress segments */}
+        <div className="shrink-0 px-5 pt-[max(1rem,env(safe-area-inset-top))]">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="Kembali"
+              className="playful-press flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+
+            <div className="flex flex-1 items-center gap-1.5" aria-hidden="true">
+              {Array.from({ length: totalSegments }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`h-1 flex-1 rounded-full transition-colors duration-200 ${
+                    idx < filledSegments ? 'bg-white' : 'bg-white/25'
+                  }`}
+                />
+              ))}
+            </div>
+
+            {mode === 'register' && (
+              <span className="shrink-0 text-xs font-bold text-white/80 tabular-nums">
+                {registerStep}/4
+              </span>
+            )}
+          </div>
+
+          <h1 className="mt-4 whitespace-pre-line font-display text-[2rem] leading-[1.1] font-medium tracking-tight text-white sm:text-[2.25rem]">
+            {headerTitle}
+          </h1>
+          {mode === 'register' && registerStep === 4 && (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#FFEDD5]">
+              <Coins className="h-4 w-4 text-[#FDBA74]" aria-hidden="true" />
+              <span className="tabular-nums">
+                Bonus {welcomeBonusCoins} koin langsung masuk setelah daftar!
+              </span>
+            </p>
+          )}
+        </div>
+
+        {/* Peeking Mascot seated seamlessly over the white bottom sheet ledge */}
+        <div className="relative mt-auto flex w-full flex-col min-h-0">
+          <div className="pointer-events-none relative z-10 -mb-[38px] flex justify-center sm:-mb-[46px]">
+            {peekingBroken ? (
+              <div className="h-24 w-24 rounded-full bg-white/15" />
+            ) : (
+              <div className="w-[210px] sm:w-[240px] aspect-[1/0.86] overflow-hidden">
+                <img
+                  src={MASCOT_IMAGES.peeking}
+                  alt="Maskot Guru Les mengintip ramah di atas formulir"
+                  referrerPolicy="no-referrer"
+                  onError={() => setPeekingBroken(true)}
+                  className="h-full w-full object-cover object-top select-none mascot-blend-top"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Rounded white bottom sheet */}
+          <div className="animate-sheet-up relative z-20 max-h-[68dvh] overflow-y-auto overscroll-contain rounded-t-[32px] bg-white px-6 pt-7 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-[#1C1612] shadow-[0_-12px_36px_-18px_rgba(28,22,18,0.28)]">
+            {mode === 'register' && (
+              <form onSubmit={handleRegisterStepSubmit} noValidate className="space-y-4">
+                {registerStep === 1 && (
+                  <div>
+                    <label
+                      htmlFor="step-name"
+                      className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                    >
+                      Nama panggilan kamu
+                    </label>
+                    <input
+                      ref={nameRef}
+                      id="step-name"
+                      type="text"
+                      value={name}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      maxLength={60}
+                      autoComplete="given-name"
+                      placeholder="Contoh: Bintang"
+                      className={SHEET_INPUT_CLASS}
+                    />
+                  </div>
+                )}
+
+                {registerStep === 2 && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[#FFF3E6] p-1">
+                      {GRADE_PICKER_GROUPS.map((group) => {
+                        const active = group.stage === activeStage;
+                        return (
+                          <button
+                            key={group.stage}
+                            type="button"
+                            onClick={() => setActiveStage(group.stage)}
+                            className={`min-h-[38px] rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
+                              active
+                                ? 'bg-[#1C1612] text-white shadow-xs'
+                                : 'text-[#7C6553] hover:text-[#1C1612]'
+                            }`}
+                          >
+                            {group.stage}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {currentGroup.options.map((opt) => {
+                        const selected = grade.toLowerCase() === opt.toLowerCase();
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => {
+                              setGrade(opt);
+                              if (error) setError(null);
+                            }}
+                            className={`playful-press flex min-h-[46px] items-center justify-between gap-1.5 rounded-2xl border px-3 text-sm font-bold whitespace-nowrap cursor-pointer ${
+                              selected
+                                ? 'border-[#F97316] bg-[#FFF4E8] text-[#C2410C]'
+                                : 'border-[#EDE0D3] bg-[#FFFDF9] text-[#1C1612] hover:border-[#FDBA74]'
+                            }`}
+                          >
+                            <span className="truncate">{opt}</span>
+                            {selected && (
+                              <Check className="h-4 w-4 shrink-0 text-[#F97316]" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {registerStep === 3 && (
+                  <div>
+                    <label
+                      htmlFor="step-wa"
+                      className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                    >
+                      Nomor WhatsApp aktif
+                    </label>
+                    <input
+                      ref={waRef}
+                      id="step-wa"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={whatsapp}
+                      onChange={(e) => {
+                        setWhatsapp(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      maxLength={20}
+                      placeholder="0812xxxxxxxx"
+                      className={`${SHEET_INPUT_CLASS} tabular-nums`}
+                    />
+                    <p className="mt-2 text-xs text-[#7C6553]">
+                      Dipakai untuk login kembali dan kirim kode reset kalau kamu lupa kata sandi.
+                    </p>
+                  </div>
+                )}
+
+                {registerStep === 4 && (
+                  <div>
+                    <label
+                      htmlFor="step-pw"
+                      className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                    >
+                      Kata sandi (minimal 6 karakter)
+                    </label>
+                    <div className="relative">
+                      <input
+                        ref={pwRef}
+                        id="step-pw"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (error) setError(null);
+                        }}
+                        maxLength={100}
+                        placeholder="Buat kata sandi yang mudah diingat"
+                        className={`${SHEET_INPUT_CLASS} pr-12`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((p) => !p)}
+                        aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                        className="absolute top-1/2 right-1.5 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-[#7C6553] hover:text-[#1C1612] cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <p className="mt-2 text-xs text-[#7C6553]">
+                      {name.trim()} · {grade} · {formattedWa}
+                    </p>
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#B91C1C]"
+                    role="alert"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                    {errorCode === 'WHATSAPP_EXISTS' && (
+                      <button
+                        type="button"
+                        onClick={() => switchMode('login')}
+                        className="underline cursor-pointer"
+                      >
+                        Masuk sekarang
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <button
-                  type="button"
-                  onClick={() => setGradePickerOpen(true)}
-                  aria-label="Pilih kelas kamu"
-                  className="inline-underline-input mx-1 inline-flex min-w-[8rem] max-w-full items-center justify-between gap-1.5 align-baseline text-left font-display text-[1.4rem] cursor-pointer sm:min-w-[10.5rem] sm:text-[1.85rem]"
+                  type="submit"
+                  disabled={submitting}
+                  className="playful-press flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_10px_24px_-10px_rgba(28,22,18,0.45)] hover:bg-[#2C231D] disabled:opacity-60 cursor-pointer"
                 >
-                  <span className={grade ? 'text-[#D94E00]' : 'text-[#C5B9AB]'}>
-                    {grade || 'Pilih kelas'}
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  <span>
+                    {registerStep < 4
+                      ? 'Lanjut'
+                      : submitting
+                        ? 'Mendaftarkan...'
+                        : 'Daftar & Ambil Koin'}
                   </span>
-                  <ChevronDown className="h-5 w-5 shrink-0 text-[#EA580C]" aria-hidden="true" />
+                  {!submitting && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
                 </button>
-                <span className="mt-3 block">
-                  No WA kamu?{' '}
-                  <label htmlFor="reg-whatsapp" className="sr-only">
-                    Nomor WhatsApp kamu
+
+                {registerStep === 1 && (
+                  <p className="pt-1 text-center text-xs font-semibold text-[#7C6553]">
+                    Sudah punya akun?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchMode('login')}
+                      className="font-bold text-[#EA580C] hover:underline cursor-pointer"
+                    >
+                      Masuk di sini
+                    </button>
+                  </p>
+                )}
+              </form>
+            )}
+
+            {mode === 'login' && (
+              <form onSubmit={handleLoginSubmit} noValidate className="space-y-4">
+                {successNotice && (
+                  <div
+                    className="flex items-center gap-2 rounded-2xl border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-xs font-bold text-[#15803D]"
+                    role="status"
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{successNotice}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="login-wa-sheet"
+                    className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                  >
+                    Nomor WhatsApp
                   </label>
                   <input
-                    ref={whatsappInputRef}
-                    id="reg-whatsapp"
+                    ref={waRef}
+                    id="login-wa-sheet"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
@@ -429,356 +725,182 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
                     }}
                     maxLength={20}
                     placeholder="0812xxxxxxxx"
-                    className="inline-underline-input mx-1 inline-block w-44 max-w-full align-baseline font-display text-[1.4rem] placeholder:text-[#C5B9AB] sm:w-56 sm:text-[1.85rem]"
+                    className={`${SHEET_INPUT_CLASS} tabular-nums`}
                   />
-                </span>
-              </h1>
-
-              {error && (
-                <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#B91C1C]"
-                  role="alert"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
                 </div>
-              )}
 
-              <div className="flex flex-wrap items-center gap-4 pt-1">
-                <button
-                  type="submit"
-                  className="playful-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-7 py-2.5 font-display text-base text-white shadow-[0_10px_22px_-10px_rgba(249,115,22,0.75)] hover:bg-[#EA580C] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>Lanjut</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'register' && registerStep === 2 && (
-            <form
-              key="register-step-2"
-              onSubmit={handleRegisterSubmit}
-              className="animate-calm-enter space-y-5"
-              noValidate
-            >
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold text-[#7C5A3E]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegisterStep(1);
-                    setError(null);
-                    setErrorCode(null);
-                  }}
-                  className="inline-flex min-h-[36px] items-center gap-1 text-[#EA580C] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ubah data</span>
-                </button>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">
-                  {name.trim()} · {grade} · {formattedWa}
-                </span>
-              </div>
-
-              <h1 className="font-display text-[1.35rem] leading-[1.78] text-[#182233] sm:text-[1.8rem] lg:text-[1.95rem]">
-                Hai, <span className="text-[#EA580C]">{name.trim()}</span>, selamat datang di Guru
-                Les, sekarang kamu buat kata sandi kamu ya:{' '}
-                <label htmlFor="reg-password" className="sr-only">
-                  Buat kata sandi kamu
-                </label>
-                <span className="relative mx-1 inline-flex w-52 max-w-full items-center align-baseline sm:w-64">
-                  <input
-                    ref={passwordInputRef}
-                    id="reg-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    maxLength={100}
-                    placeholder="min. 6 karakter"
-                    className="inline-underline-input w-full pr-10 font-display text-[1.35rem] placeholder:text-[#C5B9AB] sm:text-[1.8rem]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                    className="absolute right-0 flex h-10 w-10 items-center justify-center text-[#5B6472] hover:text-[#EA580C] cursor-pointer"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </span>
-              </h1>
-
-              <p className="flex items-center gap-2 text-sm font-bold text-[#9A3412]">
-                <Coins className="h-4 w-4 shrink-0 text-[#F97316]" aria-hidden="true" />
-                <span>Kamu akan dapat {welcomeBonusCoins} koin setelah daftar, lho!</span>
-              </p>
-
-              {error && (
-                <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#B91C1C]"
-                  role="alert"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
-                  {errorCode === 'WHATSAPP_EXISTS' && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label
+                      htmlFor="login-pw-sheet"
+                      className="text-xs font-bold text-[#7C6553]"
+                    >
+                      Kata sandi
+                    </label>
                     <button
                       type="button"
-                      onClick={() => switchMode('login')}
-                      className="underline decoration-2 underline-offset-2 hover:text-[#991B1B] cursor-pointer"
+                      onClick={() => switchMode('forgot')}
+                      className="text-xs font-bold text-[#EA580C] hover:underline cursor-pointer"
                     >
-                      Masuk sekarang
+                      Lupa kata sandi?
                     </button>
-                  )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="login-pw-sheet"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      maxLength={100}
+                      placeholder="Masukkan kata sandi kamu"
+                      className={`${SHEET_INPUT_CLASS} pr-12`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((p) => !p)}
+                      aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                      className="absolute top-1/2 right-1.5 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-[#7C6553] hover:text-[#1C1612] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              )}
 
-              <div className="flex flex-wrap items-center gap-4 pt-1">
+                {error && (
+                  <div
+                    className="flex items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#B91C1C]"
+                    role="alert"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="playful-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-8 py-2.5 font-display text-base text-white shadow-[0_10px_22px_-10px_rgba(249,115,22,0.75)] hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="playful-press flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_10px_24px_-10px_rgba(28,22,18,0.45)] hover:bg-[#2C231D] disabled:opacity-60 cursor-pointer"
                 >
-                  <span>{submitting ? 'Mendaftarkan...' : 'Lanjut'}</span>
-                  {!submitting && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  <span>{submitting ? 'Masuk...' : 'Masuk'}</span>
                 </button>
-              </div>
-            </form>
-          )}
 
-          {mode === 'login' && (
-            <form
-              key="login-form"
-              onSubmit={handleLoginSubmit}
-              className="animate-calm-enter space-y-6"
-              noValidate
-            >
-              {successNotice && (
-                <div
-                  className="flex items-center gap-2 rounded-2xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-sm font-bold text-[#15803D]"
-                  role="status"
-                >
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{successNotice}</span>
-                </div>
-              )}
-
-              <h1 className="font-display text-[1.4rem] leading-[1.78] text-[#182233] sm:text-[1.85rem] lg:text-[2rem]">
-                Hai, selamat datang kembali. Untuk masuk, ketik no WA kamu di sini{' '}
-                <label htmlFor="login-whatsapp" className="sr-only">
-                  Nomor WhatsApp
-                </label>
-                <input
-                  id="login-whatsapp"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={whatsapp}
-                  onChange={(e) => {
-                    setWhatsapp(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  maxLength={20}
-                  placeholder="0812xxxxxxxx"
-                  className="inline-underline-input mx-1 inline-block w-44 max-w-full align-baseline font-display text-[1.4rem] placeholder:text-[#C5B9AB] sm:w-56 sm:text-[1.85rem]"
-                />{' '}
-                dan kata sandi kamu{' '}
-                <label htmlFor="login-password" className="sr-only">
-                  Kata sandi kamu
-                </label>
-                <span className="relative mx-1 inline-flex w-48 max-w-full items-center align-baseline sm:w-60">
-                  <input
-                    id="login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    maxLength={100}
-                    placeholder="kata sandi"
-                    className="inline-underline-input w-full pr-10 font-display text-[1.4rem] placeholder:text-[#C5B9AB] sm:text-[1.85rem]"
-                  />
+                <p className="pt-1 text-center text-xs font-semibold text-[#7C6553]">
+                  Baru di {appName}?{' '}
                   <button
                     type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                    className="absolute right-0 flex h-10 w-10 items-center justify-center text-[#5B6472] hover:text-[#EA580C] cursor-pointer"
+                    onClick={() => switchMode('register')}
+                    className="font-bold text-[#EA580C] hover:underline cursor-pointer"
                   >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
+                    Daftar gratis ({welcomeBonusCoins} koin)
                   </button>
-                </span>
-                .
-              </h1>
+                </p>
+              </form>
+            )}
 
-              {error && (
-                <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#B91C1C]"
-                  role="alert"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="playful-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-8 py-2.5 font-display text-base text-white shadow-[0_10px_22px_-10px_rgba(249,115,22,0.75)] hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>{submitting ? 'Masuk...' : 'Masuk'}</span>
-                  {!submitting && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => switchMode('forgot')}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-bold text-[#EA580C] underline-offset-4 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  <span>Lupa kata sandi?</span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'forgot' && resetStep === 1 && (
-            <form
-              key="forgot-step-1"
-              onSubmit={handleRequestResetOtp}
-              className="animate-calm-enter space-y-6"
-              noValidate
-            >
-              <button
-                type="button"
-                onClick={() => switchMode('login')}
-                className="inline-flex min-h-[36px] items-center gap-1 text-xs font-bold text-[#EA580C] hover:underline whitespace-nowrap cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Kembali ke Masuk</span>
-              </button>
-
-              <h1 className="font-display text-[1.4rem] leading-[1.78] text-[#182233] sm:text-[1.85rem] lg:text-[1.95rem]">
-                Lupa kata sandi? Tenang, ketik no WA kamu di sini{' '}
-                <label htmlFor="forgot-whatsapp" className="sr-only">
-                  Nomor WhatsApp terdaftar
-                </label>
-                <input
-                  id="forgot-whatsapp"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={whatsapp}
-                  onChange={(e) => {
-                    setWhatsapp(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  maxLength={20}
-                  placeholder="0812xxxxxxxx"
-                  className="inline-underline-input mx-1 inline-block w-44 max-w-full align-baseline font-display text-[1.4rem] placeholder:text-[#C5B9AB] sm:w-56 sm:text-[1.85rem]"
-                />{' '}
-                nanti kami kirim kode reset ke WhatsApp kamu.
-              </h1>
-
-              {error && (
-                <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#B91C1C]"
-                  role="alert"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="pt-1">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="playful-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-7 py-2.5 font-display text-base text-white shadow-[0_10px_22px_-10px_rgba(249,115,22,0.75)] hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>{submitting ? 'Mengirim ke WA...' : 'Kirim Kode ke WA'}</span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'forgot' && resetStep === 2 && (
-            <form
-              key="forgot-step-2"
-              onSubmit={handleConfirmReset}
-              className="animate-calm-enter space-y-5"
-              noValidate
-            >
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold text-[#7C5A3E]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetStep(1);
-                    setError(null);
-                  }}
-                  className="inline-flex min-h-[36px] items-center gap-1 text-[#EA580C] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ganti nomor WA</span>
-                </button>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">WA: {formattedWa}</span>
-              </div>
-
-              {successNotice && (
-                <div
-                  className="flex items-center gap-2 rounded-2xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-xs font-bold text-[#15803D] sm:text-sm"
-                  role="status"
-                >
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{successNotice}</span>
-                </div>
-              )}
-
-              <h1 className="font-display text-[1.35rem] leading-[1.78] text-[#182233] sm:text-[1.8rem] lg:text-[1.95rem]">
-                Masukkan kode 6 digit dari WA{' '}
-                <label htmlFor="reset-otp" className="sr-only">
-                  Kode verifikasi 6 digit
-                </label>
-                <input
-                  ref={otpInputRef}
-                  id="reset-otp"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={resetCode}
-                  onChange={(e) => {
-                    setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6));
-                    if (error) setError(null);
-                  }}
-                  maxLength={6}
-                  placeholder="123456"
-                  className="inline-underline-input mx-1 inline-block w-32 max-w-full align-baseline font-mono text-[1.35rem] tracking-[0.2em] placeholder:tracking-normal placeholder:text-[#C5B9AB] sm:w-40 sm:text-[1.75rem]"
-                />
-                <span className="mt-3 block">
-                  lalu buat kata sandi baru:{' '}
-                  <label htmlFor="reset-new-password" className="sr-only">
-                    Kata sandi baru
+            {mode === 'forgot' && resetStep === 1 && (
+              <form onSubmit={handleRequestResetOtp} noValidate className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="forgot-wa-sheet"
+                    className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                  >
+                    Nomor WhatsApp terdaftar
                   </label>
-                  <span className="relative mx-1 inline-flex w-52 max-w-full items-center align-baseline sm:w-64">
+                  <input
+                    id="forgot-wa-sheet"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={whatsapp}
+                    onChange={(e) => {
+                      setWhatsapp(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    maxLength={20}
+                    placeholder="0812xxxxxxxx"
+                    className={`${SHEET_INPUT_CLASS} tabular-nums`}
+                  />
+                  <p className="mt-2 text-xs text-[#7C6553]">
+                    Kami akan kirim 6 digit kode verifikasi ke chat WhatsApp kamu.
+                  </p>
+                </div>
+
+                {error && (
+                  <div
+                    className="flex items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#B91C1C]"
+                    role="alert"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="playful-press flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_10px_24px_-10px_rgba(28,22,18,0.45)] hover:bg-[#2C231D] disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{submitting ? 'Mengirim...' : 'Kirim Kode ke WA'}</span>
+                </button>
+              </form>
+            )}
+
+            {mode === 'forgot' && resetStep === 2 && (
+              <form onSubmit={handleConfirmReset} noValidate className="space-y-4">
+                {successNotice && (
+                  <div
+                    className="flex items-center gap-2 rounded-2xl border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-xs font-bold text-[#15803D]"
+                    role="status"
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{successNotice}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="reset-otp-sheet"
+                    className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                  >
+                    Kode 6 digit dari WA ({formattedWa})
+                  </label>
+                  <input
+                    ref={otpRef}
+                    id="reset-otp-sheet"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={resetCode}
+                    onChange={(e) => {
+                      setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (error) setError(null);
+                    }}
+                    maxLength={6}
+                    placeholder="123456"
+                    className={`${SHEET_INPUT_CLASS} font-mono tracking-[0.25em] placeholder:tracking-normal`}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="reset-pw-sheet"
+                    className="mb-1.5 block text-xs font-bold text-[#7C6553]"
+                  >
+                    Kata sandi baru (min. 6 karakter)
+                  </label>
+                  <div className="relative">
                     <input
-                      id="reset-new-password"
+                      id="reset-pw-sheet"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       value={newPassword}
@@ -787,166 +909,124 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
                         if (error) setError(null);
                       }}
                       maxLength={100}
-                      placeholder="min. 6 karakter"
-                      className="inline-underline-input w-full pr-10 font-display text-[1.35rem] placeholder:text-[#C5B9AB] sm:text-[1.8rem]"
+                      placeholder="Buat kata sandi baru"
+                      className={`${SHEET_INPUT_CLASS} pr-12`}
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
+                      onClick={() => setShowPassword((p) => !p)}
                       aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                      className="absolute right-0 flex h-10 w-10 items-center justify-center text-[#5B6472] hover:text-[#EA580C] cursor-pointer"
+                      className="absolute top-1/2 right-1.5 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-[#7C6553] hover:text-[#1C1612] cursor-pointer"
                     >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
-                      )}
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
-                  </span>
-                </span>
-              </h1>
-
-              {error && (
-                <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#B91C1C]"
-                  role="alert"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
+                  </div>
                 </div>
-              )}
 
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                {error && (
+                  <div
+                    className="flex items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#B91C1C]"
+                    role="alert"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="playful-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-7 py-2.5 font-display text-base text-white shadow-[0_10px_22px_-10px_rgba(249,115,22,0.75)] hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="playful-press flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_10px_24px_-10px_rgba(28,22,18,0.45)] hover:bg-[#2C231D] disabled:opacity-60 cursor-pointer"
                 >
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   <span>{submitting ? 'Menyimpan...' : 'Simpan Kata Sandi Baru'}</span>
-                  {!submitting && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
                 </button>
 
                 <button
                   type="button"
                   disabled={submitting || resendCooldown > 0}
                   onClick={() => void handleRequestResetOtp()}
-                  className="min-h-[40px] text-xs font-bold text-[#EA580C] hover:underline disabled:cursor-not-allowed disabled:text-[#94A3B8] tabular-nums whitespace-nowrap cursor-pointer"
+                  className="flex min-h-[38px] w-full items-center justify-center text-xs font-bold text-[#EA580C] hover:underline disabled:text-[#A89A8E] tabular-nums cursor-pointer"
                 >
-                  {resendCooldown > 0 ? `Kirim ulang (${resendCooldown}d)` : 'Kirim ulang kode'}
+                  {resendCooldown > 0 ? `Kirim ulang (${resendCooldown}d)` : 'Kirim ulang kode WA'}
                 </button>
-              </div>
-            </form>
-          )}
+              </form>
+            )}
+          </div>
         </div>
-
-        <div className="hidden lg:col-span-5 lg:block">
-          <AuthIllustration
-            src={illustrationSrc}
-            alt="Pelajar SD, SMP, dan SMA Indonesia tersenyum ceria di depan sekolah"
-            fallbackLabel="Siap belajar bareng hari ini!"
-            className="mx-auto"
-          />
-        </div>
-
-        <div className="lg:hidden">
-          <AuthIllustration
-            src={illustrationSrc}
-            alt="Pelajar SD, SMP, dan SMA Indonesia tersenyum ceria di depan sekolah"
-            fallbackLabel="Siap belajar bareng hari ini!"
-            className="mx-auto max-h-[168px] sm:max-h-[220px]"
-          />
-        </div>
-      </section>
-
-      <GradePickerModal
-        isOpen={gradePickerOpen}
-        selectedGrade={grade}
-        onSelect={(val) => {
-          setGrade(val);
-          if (error) setError(null);
-        }}
-        onClose={() => setGradePickerOpen(false)}
-      />
-    </>
+      </div>
+    </div>
   );
 };
 
 interface RegistrationWelcomeViewProps {
   student: StudentProfile;
-  illustrationSrc: string;
+  illustrationSrc?: string;
   onStartHomework: () => void;
 }
 
 export const RegistrationWelcomeView: React.FC<RegistrationWelcomeViewProps> = ({
   student,
-  illustrationSrc,
   onStartHomework,
 }) => {
   const formattedWa = formatWhatsAppDisplay(student.whatsapp);
+  const [broken, setBroken] = useState(false);
 
   return (
-    <section className="animate-calm-enter grid items-center gap-6 lg:grid-cols-12 lg:gap-10">
-      <div className="space-y-5 lg:col-span-7">
-        <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-[#059669]">
-          <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>Pendaftaran berhasil</span>
-          <span className="text-[#CBD5E1]" aria-hidden="true">
-            ·
-          </span>
-          <span className="inline-flex items-center gap-1 text-[#C2410C] tabular-nums">
-            <Coins className="h-4 w-4 text-[#F97316]" aria-hidden="true" />+{student.coins} Koin
-          </span>
+    <div className="bolo-celebrate-canvas flex h-[100dvh] w-full flex-col justify-between overflow-y-auto overscroll-contain text-[#1C1612]">
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-between px-6 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div className="text-center">
+          <div className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#EA580C] tabular-nums">
+            <Coins className="h-4 w-4" aria-hidden="true" />
+            <span>+{student.coins} Koin Bonus Masuk!</span>
+          </div>
+          <h1 className="mt-3 font-display text-[2.1rem] leading-[1.12] font-semibold tracking-tight text-[#1C1612]">
+            Selamat {student.name}!
+          </h1>
+          <p className="mt-2 text-[15px] leading-relaxed text-[#5C4938]">
+            Akun kamu sudah aktif dan siap dipakai buat bikin PR pertamamu.
+          </p>
         </div>
 
-        <h1 className="font-display text-[1.45rem] leading-[1.55] text-[#182233] sm:text-[1.95rem] lg:text-[2.1rem]">
-          Selamat <span className="text-[#EA580C]">{student.name}</span>, kamu sekarang sudah
-          terdaftar di Guru Les, dan kamu baru aja dapetin{' '}
-          <span className="text-[#C2410C] tabular-nums">{student.coins} koin</span> untuk bikin PR
-          pertama kamu.
-        </h1>
-
-        <div className="rounded-2xl border border-[#FED7AA] bg-[#FFF7ED] p-4 sm:p-5">
-          <p className="text-sm font-extrabold text-[#9A3412]">Penting:</p>
-          <p className="mt-1 text-sm font-semibold leading-relaxed text-[#7C2D12]">
-            Inget no WA sama kata sandi yang kamu daftarin tadi ya, buat masuk kembali ke akun Guru
-            Les kalo mau bikin PR lagi!
-          </p>
-          {formattedWa && (
-            <p className="mt-3 border-t border-[#FED7AA] pt-2.5 text-xs font-bold text-[#9A3412] tabular-nums">
-              No. WA terdaftar: {formattedWa} · {student.gradeLabel}
-            </p>
+        <div className="my-4 flex items-center justify-center">
+          {broken ? (
+            <div className="flex h-44 w-44 items-center justify-center rounded-full bg-[#FDE8CC]">
+              <CheckCircle2 className="h-16 w-16 text-[#EA580C]" aria-hidden="true" />
+            </div>
+          ) : (
+            <img
+              src={MASCOT_IMAGES.celebrate}
+              alt="Maskot Guru Les bersorak senang menyambut siswa baru"
+              referrerPolicy="no-referrer"
+              onError={() => setBroken(true)}
+              className="animate-mascot-breathe h-56 w-56 object-contain select-none mascot-blend-radial sm:h-64 sm:w-64"
+            />
           )}
         </div>
 
-        <div className="pt-1">
+        <div className="space-y-4">
+          <div className="rounded-3xl bg-white/90 p-4 text-left shadow-[0_8px_24px_-12px_rgba(180,83,9,0.16)] ring-1 ring-[#F3DFC8]">
+            <p className="text-xs font-extrabold text-[#C2410C]">Penting diingat</p>
+            <p className="mt-1 text-sm leading-relaxed text-[#4A3B2E]">
+              Inget no WA sama kata sandi kamu ya, buat masuk kembali kalau mau ngerjain PR lagi!
+            </p>
+            {formattedWa && (
+              <p className="mt-2.5 border-t border-[#F4E6D6] pt-2 text-xs font-bold text-[#7C6553] tabular-nums">
+                {formattedWa} · {student.gradeLabel}
+              </p>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={onStartHomework}
-            className="playful-press inline-flex min-h-[50px] items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-8 py-3 font-display text-base text-white shadow-[0_10px_22px_-10px_rgba(249,115,22,0.75)] hover:bg-[#EA580C] whitespace-nowrap shrink-0 cursor-pointer"
+            className="playful-press flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-[15px] font-bold text-white shadow-[0_12px_26px_-10px_rgba(28,22,18,0.45)] hover:bg-[#2C231D] cursor-pointer"
           >
             <span>Bikin PR sekarang</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </div>
-
-      <div className="hidden lg:col-span-5 lg:block">
-        <AuthIllustration
-          src={illustrationSrc}
-          alt="Pelajar Indonesia siap mengerjakan PR bersama Guru Les"
-          fallbackLabel="Yuk mulai bikin PR pertama kamu!"
-          className="mx-auto"
-        />
-      </div>
-
-      <div className="lg:hidden">
-        <AuthIllustration
-          src={illustrationSrc}
-          alt="Pelajar Indonesia siap mengerjakan PR bersama Guru Les"
-          fallbackLabel="Yuk mulai bikin PR pertama kamu!"
-          className="mx-auto max-h-[168px] sm:max-h-[220px]"
-        />
-      </div>
-    </section>
+    </div>
   );
 };
