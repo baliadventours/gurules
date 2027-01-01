@@ -46,10 +46,10 @@ export const CameraPermissionSheet: React.FC<CameraPermissionSheetProps> = ({
         ) : (
           <img
             src={MASCOT_IMAGES.cameraTip}
-            alt="Maskot Guru Les menunjukkan lampu ide"
+            alt="Maskot Guru Les memegang kamera untuk memfoto PR"
             referrerPolicy="no-referrer"
             onError={() => setImgBroken(true)}
-            className="max-h-[46dvh] w-auto max-w-[320px] object-contain select-none mascot-blend-vertical"
+            className="animate-mascot-breathe max-h-[46dvh] w-auto max-w-[300px] object-contain select-none mascot-shadow-hero"
           />
         )}
       </div>

@@ -1011,7 +1011,7 @@ export function App() {
         <img
           src={MASCOT_IMAGES.thinking}
           alt={appName}
-          className="animate-mascot-breathe h-32 w-32 object-contain mascot-blend-radial"
+          className="animate-mascot-breathe h-32 w-32 object-contain mascot-shadow-soft"
         />
         <p className="mt-2 font-display text-sm font-bold text-[#7C5A3E]">
           Menyiapkan ruang belajarmu...

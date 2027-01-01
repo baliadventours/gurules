@@ -306,11 +306,13 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
           {/* Brand minimal mark */}
           <div className="flex items-center justify-between lg:col-span-12 lg:self-start lg:pt-4">
             <div className="flex items-center gap-2.5">
-              <img
-                src="/pwa-192x192.png"
-                alt={appName}
-                className="h-9 w-9 rounded-xl object-cover ring-1 ring-white/25"
-              />
+              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur-sm">
+                <img
+                  src={MASCOT_IMAGES.peeking}
+                  alt={appName}
+                  className="h-8 w-8 object-contain object-bottom"
+                />
+              </div>
               <span className="font-display text-base font-bold tracking-tight text-white">
                 {appName}
               </span>
@@ -372,10 +374,10 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
             ) : (
               <img
                 src={MASCOT_IMAGES.welcomeBowl}
-                alt="Maskot Guru Les melambai ramah dari cangkir belajar"
+                alt="Maskot Guru Les melambai ramah membawa buku dan pensil"
                 referrerPolicy="no-referrer"
                 onError={() => setWelcomeBroken(true)}
-                className="animate-mascot-breathe max-h-[46dvh] w-auto max-w-[330px] object-contain select-none mascot-blend-vertical sm:max-h-[52dvh] lg:max-h-[68dvh] lg:max-w-[440px]"
+                className="animate-mascot-breathe max-h-[44dvh] w-auto max-w-[310px] object-contain select-none mascot-shadow-hero sm:max-h-[50dvh] lg:max-h-[64dvh] lg:max-w-[420px]"
               />
             )}
           </div>
@@ -481,19 +483,17 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
 
         {/* Peeking Mascot seated seamlessly over the white bottom sheet ledge */}
         <div className="relative mt-auto flex w-full flex-col min-h-0">
-          <div className="pointer-events-none relative z-10 -mb-[38px] flex justify-center sm:-mb-[46px]">
+          <div className="pointer-events-none relative z-30 -mb-[20px] flex justify-center sm:-mb-[23px]">
             {peekingBroken ? (
               <div className="h-24 w-24 rounded-full bg-white/15" />
             ) : (
-              <div className="w-[210px] sm:w-[240px] aspect-[1/0.86] overflow-hidden">
-                <img
-                  src={MASCOT_IMAGES.peeking}
-                  alt="Maskot Guru Les mengintip ramah di atas formulir"
-                  referrerPolicy="no-referrer"
-                  onError={() => setPeekingBroken(true)}
-                  className="h-full w-full object-cover object-top select-none mascot-blend-top"
-                />
-              </div>
+              <img
+                src={MASCOT_IMAGES.peeking}
+                alt="Maskot Guru Les mengintip ramah memegang tepi formulir"
+                referrerPolicy="no-referrer"
+                onError={() => setPeekingBroken(true)}
+                className="w-[196px] sm:w-[224px] h-auto object-contain select-none drop-shadow-[0_10px_14px_rgba(102,34,8,0.22)]"
+              />
             )}
           </div>
 
@@ -999,7 +999,7 @@ export const RegistrationWelcomeView: React.FC<RegistrationWelcomeViewProps> = (
               alt="Maskot Guru Les bersorak senang menyambut siswa baru"
               referrerPolicy="no-referrer"
               onError={() => setBroken(true)}
-              className="animate-mascot-breathe h-56 w-56 object-contain select-none mascot-blend-radial sm:h-64 sm:w-64"
+              className="animate-mascot-breathe h-56 w-56 object-contain select-none mascot-shadow-soft sm:h-64 sm:w-64"
             />
           )}
         </div>

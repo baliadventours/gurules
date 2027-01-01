@@ -659,7 +659,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                     alt="Maskot Guru Les siap mendengarkan soal PR"
                     referrerPolicy="no-referrer"
                     onError={() => setMascotBroken(true)}
-                    className="animate-mascot-breathe h-48 w-48 object-contain object-bottom select-none mascot-blend-radial sm:h-56 sm:w-56"
+                    className="animate-mascot-breathe h-48 w-48 object-contain object-bottom select-none mascot-shadow-soft sm:h-56 sm:w-56"
                   />
                 )}
               </div>
@@ -784,7 +784,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                         alt="Maskot Guru Les sedang berpikir"
                         referrerPolicy="no-referrer"
                         onError={() => setMascotBroken(true)}
-                        className="animate-mascot-breathe h-44 w-44 object-contain object-bottom select-none mascot-blend-radial sm:h-52 sm:w-52"
+                        className="animate-mascot-breathe h-44 w-44 object-contain object-bottom select-none mascot-shadow-soft sm:h-52 sm:w-52"
                       />
                     )}
                   </div>
