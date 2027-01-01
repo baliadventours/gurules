@@ -324,14 +324,15 @@ export const StudentAuthView: React.FC<StudentAuthViewProps> = ({
 
           {/* Left copy + actions on desktop / Top copy on mobile */}
           <div className="mt-6 flex flex-col lg:col-span-6 lg:mt-0 lg:justify-center">
-            <h1 className="font-display text-[2.4rem] leading-[1.06] font-medium tracking-tight text-white sm:text-[3.1rem] lg:text-[3.6rem]">
-              Hai,
+            <h1 className="font-display text-[2.05rem] leading-[1.12] font-semibold tracking-tight text-white sm:text-[2.75rem] lg:text-[3.25rem]">
+              Hai, aku teman
               <br />
-              aku {appName}.
+              yang bisa bantu ngerjain
+              <br />
+              PRmu lebih cepat!
             </h1>
-            <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[#FFEDD5]/90 sm:text-base lg:mt-4">
-              Teman santai beresin PR kamu. Foto soal atau ngobrol langsung, langsung paham langkah
-              demi langkah.
+            <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[#FFEDD5]/95 sm:text-base lg:mt-4">
+              Tinggal foto atau chat santai kayak di WA aja—nanti aku jelasin sampai kamu beneran paham.
             </p>
 
             {/* Desktop buttons */}

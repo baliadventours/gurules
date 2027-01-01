@@ -653,7 +653,7 @@ export function App() {
    *   and append cleanly to threadSessions (mid-chat multi-photo support!)
    * - Text only while threadSessions has a solved session -> free follow-up (/api/homework/:id/followup)
    */
-  const handleSubmitChatMessage = async () => {
+  const handleSubmitChatMessage = async (overrideText?: string) => {
     if (!student || !activeSubject || imageCompressing || pendingTurn || sendingFollowUpText) {
       return;
     }
@@ -662,8 +662,9 @@ export function App() {
     setNeedsCoins(false);
     setNeedsAuth(false);
 
-    const trimmedText = questionText.trim();
-    const attachedImage = imageDataUrl;
+    const isOverride = typeof overrideText === 'string';
+    const trimmedText = (isOverride ? overrideText : questionText).trim();
+    const attachedImage = isOverride ? null : imageDataUrl;
 
     if (!trimmedText && !attachedImage) {
       setInputError('Ketik soalnya atau lampirkan foto dulu ya.');
@@ -1084,7 +1085,8 @@ export function App() {
           }}
           onTriggerCamera={handleCameraTrigger}
           onTriggerGallery={handleGalleryTrigger}
-          onSubmitMessage={handleSubmitChatMessage}
+          onSubmitMessage={() => handleSubmitChatMessage()}
+          onQuickFollowUp={(prompt) => handleSubmitChatMessage(prompt)}
           solveCostCoins={solveCostCoins}
           needsCoins={needsCoins}
           needsAuth={needsAuth}

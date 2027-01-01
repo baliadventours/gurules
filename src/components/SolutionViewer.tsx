@@ -156,7 +156,7 @@ export const SolutionViewer: React.FC<SolutionViewerProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Jawaban Inti</span>
+              <span>Jawabannya adalah:</span>
             </span>
             <button
               type="button"

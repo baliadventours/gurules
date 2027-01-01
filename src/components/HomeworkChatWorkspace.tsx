@@ -69,6 +69,7 @@ interface HomeworkChatWorkspaceProps {
 
   /** Submit handlers */
   onSubmitMessage: () => Promise<void> | void;
+  onQuickFollowUp: (text: string) => Promise<void> | void;
   solveCostCoins: number;
   needsCoins: boolean;
   needsAuth: boolean;
@@ -98,12 +99,55 @@ function getSafeImageUrl(url: string | null | undefined): string | null {
   return null;
 }
 
+function formatChatTime(iso: string | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.');
+}
+
+function getPracticalRuleHeading(subject: string): string {
+  const s = subject.toLowerCase();
+  if (s.includes('inggris')) return 'Grammar & Pola Praktis';
+  if (s.includes('indonesia') || s.includes('bahasa')) return 'Aturan & Trik Praktis';
+  if (s.includes('matematika') || s.includes('fisika') || s.includes('kimia')) {
+    return 'Rumus Praktis';
+  }
+  return 'Trik & Konsep Praktis';
+}
+
+function getQuickFollowUpPrompts(subject: string): string[] {
+  const s = subject.toLowerCase();
+  if (s.includes('inggris')) {
+    return [
+      'Grammar-nya gimana sih?',
+      'Kenapa pilihan lain salah?',
+      'Kasih 1 contoh kalimat lain dong',
+    ];
+  }
+  if (s.includes('matematika') || s.includes('fisika') || s.includes('kimia')) {
+    return [
+      'Kok bisa dapat angka itu?',
+      'Ada cara lebih cepat nggak?',
+      'Kasih 1 contoh soal mirip dong',
+    ];
+  }
+  return [
+    'Jelasin pakai bahasa lebih simpel',
+    'Kenapa pilihan lain kurang pas?',
+    'Kasih trik gampang biar inget',
+  ];
+}
+
 interface SessionCarouselTurnProps {
   session: HomeworkSession;
   student: StudentProfile;
   onZoomImage: (url: string) => void;
   onOpenDetail: (session: HomeworkSession, answer: HomeworkAnswer) => void;
   isContinuation: boolean;
+  isLatest: boolean;
+  isBusy: boolean;
+  onQuickFollowUp: (text: string) => Promise<void> | void;
 }
 
 const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
@@ -112,6 +156,9 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
   onZoomImage,
   onOpenDetail,
   isContinuation,
+  isLatest,
+  isBusy,
+  onQuickFollowUp,
 }) => {
   const [traceOpen, setTraceOpen] = useState(false);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -141,6 +188,10 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
   const hasPractice = Boolean(
     practice?.question && Array.isArray(practice.options) && practice.options.length >= 2
   );
+  const firstName = student.name.trim().split(' ')[0] || 'kamu';
+  const ruleHeading = getPracticalRuleHeading(cleaned?.subject || session.subject);
+  const sessionTime = formatChatTime(session.createdAt);
+  const quickPrompts = getQuickFollowUpPrompts(cleaned?.subject || session.subject);
 
   return (
     <div className="space-y-4 animate-calm-enter">
@@ -186,6 +237,11 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                 ? formatReadableMath(cleaned.detectedQuestion)
                 : 'Tolong bantu bahas soal dari foto ini ya.'}
           </p>
+          {sessionTime && (
+            <p className="mt-1 text-right text-[10px] font-semibold text-[#9E8B7A] tabular-nums">
+              {sessionTime} · ✓✓
+            </p>
+          )}
         </div>
       </div>
 
@@ -201,10 +257,16 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
             <button
               type="button"
               onClick={() => setTraceOpen((v) => !v)}
-              className="inline-flex min-h-[32px] items-center gap-1 text-xs font-bold text-[#9A5B2F] hover:text-[#7C2D12] cursor-pointer"
+              className="inline-flex min-h-[32px] items-center gap-1.5 text-xs font-bold text-[#9A5B2F] hover:text-[#7C2D12] cursor-pointer"
             >
+              <img
+                src={MASCOT_IMAGES.peeking}
+                alt=""
+                aria-hidden="true"
+                className="h-5 w-5 rounded-full bg-white object-contain object-bottom ring-1 ring-[#F3DFC8]"
+              />
               <span>
-                {stepCount > 0 ? `${stepCount} langkah pembahasan` : 'Ringkasan soal'}
+                {stepCount > 0 ? `Lihat ${stepCount} alasan singkat` : 'Lihat ringkasan'}
               </span>
               {traceOpen ? (
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -214,10 +276,10 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
             </button>
 
             {traceOpen && (
-              <div className="mt-1.5 w-full max-w-md space-y-2 rounded-2xl bg-white/75 px-3.5 py-3 text-xs text-[#5C4938] ring-1 ring-[#F0DAC1]">
+              <div className="mt-1.5 w-full max-w-md space-y-2 rounded-2xl bg-white/85 px-3.5 py-3 text-xs text-[#5C4938] ring-1 ring-[#F0DAC1]">
                 {hasGiven && (
                   <div>
-                    <p className="font-bold text-[#C2410C]">Diketahui</p>
+                    <p className="font-bold text-[#C2410C]">Yang kita tahu:</p>
                     <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
                       {cleaned.given!.map((g, i) => (
                         <li key={i}>{formatReadableMath(g)}</li>
@@ -227,23 +289,25 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                 )}
                 {hasAsked && (
                   <div>
-                    <p className="font-bold text-[#C2410C]">Ditanya</p>
+                    <p className="font-bold text-[#C2410C]">Yang dicari:</p>
                     <p className="mt-0.5">{formatReadableMath(cleaned.asked!)}</p>
                   </div>
                 )}
                 {!hasGiven && !hasAsked && (
-                  <p>Soal {cleaned.subject} sudah dibaca dan dipecah jadi langkah mudah.</p>
+                  <p>Soal {cleaned.subject} sudah aku baca dan pecah jadi penjelasan simpel.</p>
                 )}
               </div>
             )}
 
-            <p className="mt-1 max-w-lg text-[15px] leading-relaxed text-[#2D2118]">
-              Beres, {student.name}! Jawaban singkatnya{' '}
-              <strong className="font-extrabold text-[#1C1612]">
-                {formatReadableMath(cleaned.shortAnswer)}
-              </strong>
-              . Geser kartu di bawah biar makin paham:
-            </p>
+            <div className="mt-1.5 max-w-[92%] rounded-[22px] rounded-tl-md bg-[#FFFDF9] px-4 py-3 text-[15px] leading-relaxed text-[#2D2118] shadow-[0_6px_18px_-12px_rgba(120,53,15,0.2)] ring-1 ring-[#F3DFC8]/90 sm:max-w-lg">
+              <p>
+                Sip {firstName}! Jawabannya adalah{' '}
+                <strong className="font-extrabold text-[#1C1612]">
+                  {formatReadableMath(cleaned.shortAnswer)}
+                </strong>
+                . Geser kartu di bawah biar langsung paham ya:
+              </p>
+            </div>
           </div>
 
           {session.isDemo && (
@@ -254,14 +318,14 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
 
           {/* Swipeable Horizontal Card Carousel (IMG_7206 signature!) */}
           <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 no-scrollbar sm:-mx-6 sm:px-6">
-            {/* Card 1: Jawaban Inti */}
-            <article className="flex w-[80vw] max-w-[276px] shrink-0 snap-start flex-col justify-between rounded-[26px] bg-white p-4 shadow-[0_10px_26px_-14px_rgba(120,53,15,0.22)] ring-1 ring-[#F3DFC8]">
+            {/* Card 1: Jawabannya adalah */}
+            <article className="flex w-[80vw] max-w-[280px] shrink-0 snap-start flex-col justify-between rounded-[26px] bg-white p-4 shadow-[0_10px_26px_-14px_rgba(120,53,15,0.22)] ring-1 ring-[#F3DFC8]">
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold text-[#C2410C]">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FFF0E0]">
                     <BookOpen className="h-3.5 w-3.5 text-[#EA580C]" aria-hidden="true" />
                   </span>
-                  <span>Jawaban Inti</span>
+                  <span>Jawabannya adalah:</span>
                 </div>
                 <p className="mt-3 font-display text-xl leading-snug font-bold text-[#1C1612]">
                   {formatReadableMath(cleaned.shortAnswer)}
@@ -277,19 +341,19 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                 onClick={() => onOpenDetail(session, cleaned)}
                 className="playful-press mt-4 flex min-h-[42px] w-full items-center justify-center rounded-full bg-[#FFF3E6] px-4 text-xs font-extrabold text-[#9A3412] hover:bg-[#FFE5CC] cursor-pointer"
               >
-                Buka Pembahasan Penuh
+                Baca Penjelasan Lengkap
               </button>
             </article>
 
-            {/* Card 2: Langkah-Langkah */}
+            {/* Card 2: Kok bisa itu jawabannya */}
             {stepCount > 0 && (
-              <article className="flex w-[80vw] max-w-[276px] shrink-0 snap-start flex-col justify-between rounded-[26px] bg-white p-4 shadow-[0_10px_26px_-14px_rgba(120,53,15,0.22)] ring-1 ring-[#F3DFC8]">
+              <article className="flex w-[82vw] max-w-[286px] shrink-0 snap-start flex-col justify-between rounded-[26px] bg-white p-4 shadow-[0_10px_26px_-14px_rgba(120,53,15,0.22)] ring-1 ring-[#F3DFC8]">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-bold text-[#C2410C]">
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FFF0E0]">
                       <ListChecks className="h-3.5 w-3.5 text-[#EA580C]" aria-hidden="true" />
                     </span>
-                    <span>Cara Mengerjakan ({stepCount})</span>
+                    <span>Kok bisa itu jawabannya:</span>
                   </div>
                   <ol className="mt-3 space-y-2.5">
                     {cleaned.steps.slice(0, 2).map((st, idx) => (
@@ -300,7 +364,7 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                         <strong className="font-bold text-[#1C1612]">
                           {formatReadableMath(st.title)}
                         </strong>
-                        <p className="mt-0.5 line-clamp-2 text-[#6B5644]">
+                        <p className="mt-0.5 line-clamp-3 text-[#6B5644]">
                           {formatReadableMath(st.explanation)}
                         </p>
                       </li>
@@ -312,7 +376,7 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                   onClick={() => onOpenDetail(session, cleaned)}
                   className="playful-press mt-4 flex min-h-[42px] w-full items-center justify-center rounded-full bg-[#FFF3E6] px-4 text-xs font-extrabold text-[#9A3412] hover:bg-[#FFE5CC] cursor-pointer"
                 >
-                  {stepCount > 2 ? `Lihat Semua ${stepCount} Langkah` : 'Baca Lebih Jelas'}
+                  {stepCount > 2 ? `Lihat Semua ${stepCount} Alasan` : 'Baca Lebih Jelas'}
                 </button>
               </article>
             )}
@@ -325,7 +389,7 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FFF0E0]">
                       <Compass className="h-3.5 w-3.5 text-[#EA580C]" aria-hidden="true" />
                     </span>
-                    <span>Rumus yang Dipakai</span>
+                    <span>{ruleHeading}:</span>
                   </div>
                   <div className="mt-3 space-y-2">
                     {cleaned.formulas.slice(0, 3).map((f, idx) => (
@@ -408,7 +472,7 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FEF3C7]">
                       <Lightbulb className="h-3.5 w-3.5 text-[#D97706]" aria-hidden="true" />
                     </span>
-                    <span>Trik Biar Inget</span>
+                    <span>Cara Gampang Ingetnya:</span>
                   </div>
                   <p className="mt-3 text-sm leading-relaxed text-[#78350F]">
                     {formatReadableMath(cleaned.tutorTip)}
@@ -418,20 +482,58 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
             )}
           </div>
 
-          {/* Free Follow-up Q&A messages inside the same chat stream */}
+          {/* Free Follow-up Q&A messages styled like friendly WA/IG DM bubbles */}
           {session.followUps && session.followUps.length > 0 && (
             <div className="space-y-3 pt-1">
-              {session.followUps.map((fu, idx) => (
-                <div key={`${fu.createdAt}-${idx}`} className="space-y-2.5">
-                  <div className="flex justify-end">
-                    <div className="max-w-[82%] rounded-[22px] rounded-br-md bg-white px-4 py-2.5 text-[15px] leading-relaxed text-[#1C1612] shadow-[0_4px_14px_-10px_rgba(120,53,15,0.2)] ring-1 ring-[#F3DFC8]/80">
-                      {fu.question}
+              {session.followUps.map((fu, idx) => {
+                const fuTime = formatChatTime(fu.createdAt);
+                return (
+                  <div key={`${fu.createdAt}-${idx}`} className="space-y-2.5">
+                    <div className="flex justify-end">
+                      <div className="max-w-[82%] rounded-[22px] rounded-br-md bg-white px-4 py-2.5 text-[15px] leading-relaxed text-[#1C1612] shadow-[0_4px_14px_-10px_rgba(120,53,15,0.2)] ring-1 ring-[#F3DFC8]/80">
+                        <p>{fu.question}</p>
+                        {fuTime && (
+                          <p className="mt-0.5 text-right text-[10px] font-semibold text-[#9E8B7A] tabular-nums">
+                            {fuTime} · ✓✓
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <img
+                        src={MASCOT_IMAGES.peeking}
+                        alt=""
+                        aria-hidden="true"
+                        className="mt-0.5 h-6 w-6 shrink-0 rounded-full bg-white object-contain object-bottom ring-1 ring-[#F3DFC8]"
+                      />
+                      <div className="max-w-[84%] rounded-[22px] rounded-tl-md bg-[#FFFDF9] px-4 py-2.5 text-[15px] leading-relaxed text-[#2D2118] shadow-[0_4px_14px_-10px_rgba(120,53,15,0.18)] ring-1 ring-[#F3DFC8]/90">
+                        <p className="whitespace-pre-wrap">{formatReadableMath(fu.answer)}</p>
+                        {fuTime && (
+                          <p className="mt-1 text-right text-[10px] font-semibold text-[#B49A83] tabular-nums">
+                            {fuTime}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  <div className="max-w-[90%] text-[15px] leading-relaxed text-[#2D2118]">
-                    <p className="whitespace-pre-wrap">{formatReadableMath(fu.answer)}</p>
-                  </div>
-                </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* One-tap IG/WA-style free follow-up prompt chips on the latest solved card */}
+          {isLatest && (
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pt-1 pb-0.5 no-scrollbar sm:-mx-6 sm:px-6">
+              {quickPrompts.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void onQuickFollowUp(prompt)}
+                  className="playful-press shrink-0 rounded-full bg-white/85 px-3.5 py-2 text-xs font-bold text-[#9A3412] shadow-2xs ring-1 ring-[#F0DAC1] hover:bg-white disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  {prompt}
+                </button>
               ))}
             </div>
           )}
@@ -460,6 +562,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
   onTriggerCamera,
   onTriggerGallery,
   onSubmitMessage,
+  onQuickFollowUp,
   solveCostCoins,
   needsCoins,
   needsAuth,
@@ -611,12 +714,12 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                   {student.gradeLabel} · {student.fase}
                 </p>
                 <h1 className="mt-1.5 font-display text-[1.75rem] leading-[1.18] font-semibold tracking-tight text-[#1C1612] sm:text-[2.15rem]">
-                  Hai {student.name.split(' ')[0]},
+                  Hai {student.name.split(' ')[0]}!
                   <br />
-                  ada PR apa hari ini?
+                  Yuk beresin PR bareng.
                 </h1>
                 <p className="mx-auto mt-2 max-w-xs text-sm text-[#6B5644]">
-                  Ketik soalnya di bawah atau tekan <strong>+</strong> buat foto / upload gambar.
+                  Chat santai aja kayak di WA—ketik soalnya atau tekan <strong>+</strong> buat foto.
                 </p>
 
                 {/* Clean horizontal subject switcher */}
@@ -673,6 +776,9 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                   session={sess}
                   student={student}
                   isContinuation={idx > 0}
+                  isLatest={idx === threadSessions.length - 1 && !pendingTurn}
+                  isBusy={isBusy}
+                  onQuickFollowUp={onQuickFollowUp}
                   onZoomImage={(url) => setZoomUrl(url)}
                   onOpenDetail={(s, ans) => setDetailSheet({ session: s, answer: ans })}
                 />
@@ -986,8 +1092,8 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                 imageDataUrl
                   ? 'Catatan tambahan (opsional)...'
                   : threadSessions.length > 0
-                    ? 'Tanya lanjutan gratis...'
-                    : `Tulis ke ${appName}...`
+                    ? 'Tanya lanjutan gratis di sini...'
+                    : 'Ketik soal atau foto PR kamu...'
               }
               className="max-h-28 min-h-[42px] flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-snug text-[#1C1612] placeholder:text-[#9E8B7A] outline-none disabled:opacity-60"
             />
@@ -1060,7 +1166,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold text-[#C2410C]">
-                    Pembahasan Lengkap · {detailSheet.answer.subject}
+                    {detailSheet.answer.subject} · Jawabannya adalah:
                   </p>
                   <h3 className="truncate font-display text-lg font-bold text-[#1C1612]">
                     {formatReadableMath(detailSheet.answer.shortAnswer)}
@@ -1069,7 +1175,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setDetailSheet(null)}
-                  aria-label="Tutup pembahasan"
+                  aria-label="Tutup penjelasan"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FFF6EC] text-[#5C4938] hover:bg-[#FFEAD2] cursor-pointer"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
@@ -1080,7 +1186,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
             <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
               {detailSheet.answer.detectedQuestion && (
                 <div>
-                  <p className="text-xs font-bold text-[#9A6B46]">Soal</p>
+                  <p className="text-xs font-bold text-[#9A6B46]">Soalnya:</p>
                   <p className="mt-1 whitespace-pre-wrap text-[15px] font-semibold leading-relaxed text-[#1C1612]">
                     {formatReadableMath(detailSheet.answer.detectedQuestion)}
                   </p>
@@ -1089,7 +1195,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
 
               {detailSheet.answer.given && detailSheet.answer.given.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold text-[#C2410C]">Diketahui</p>
+                  <p className="text-xs font-bold text-[#C2410C]">Yang kita tahu:</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-relaxed text-[#2D2118]">
                     {detailSheet.answer.given.map((g, idx) => (
                       <li key={idx}>{formatReadableMath(g)}</li>
@@ -1100,7 +1206,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
 
               {detailSheet.answer.asked && (
                 <div>
-                  <p className="text-xs font-bold text-[#C2410C]">Ditanya</p>
+                  <p className="text-xs font-bold text-[#C2410C]">Yang dicari:</p>
                   <p className="mt-0.5 text-sm leading-relaxed text-[#2D2118]">
                     {formatReadableMath(detailSheet.answer.asked)}
                   </p>
@@ -1109,12 +1215,14 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
 
               {detailSheet.answer.formulas && detailSheet.answer.formulas.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold text-[#C2410C]">Rumus</p>
+                  <p className="text-xs font-bold text-[#C2410C]">
+                    {getPracticalRuleHeading(detailSheet.answer.subject)}:
+                  </p>
                   <div className="mt-1.5 space-y-1.5">
                     {detailSheet.answer.formulas.map((f, idx) => (
                       <p
                         key={idx}
-                        className="overflow-x-auto rounded-2xl bg-[#FFF6EC] px-3.5 py-2 font-mono text-sm font-semibold text-[#9A3412]"
+                        className="overflow-x-auto rounded-2xl bg-[#FFF6EC] px-3.5 py-2 text-sm font-semibold text-[#9A3412]"
                       >
                         {formatReadableMath(f)}
                       </p>
@@ -1125,7 +1233,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
 
               {detailSheet.answer.steps && detailSheet.answer.steps.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold text-[#C2410C]">Langkah Penyelesaian</p>
+                  <p className="text-xs font-bold text-[#C2410C]">Kok bisa itu jawabannya:</p>
                   <ol className="mt-2 divide-y divide-[#F4E6D6]">
                     {detailSheet.answer.steps.map((st, idx) => (
                       <li key={idx} className="flex gap-3 py-3 first:pt-1">
@@ -1148,7 +1256,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
 
               {detailSheet.answer.tutorTip && (
                 <div className="rounded-2xl bg-[#FFFBEB] px-4 py-3 text-sm leading-relaxed text-[#78350F] ring-1 ring-[#FDE68A]">
-                  <p className="text-xs font-bold text-[#B45309]">Trik biar gampang inget</p>
+                  <p className="text-xs font-bold text-[#B45309]">Cara gampang ingetnya:</p>
                   <p className="mt-1">{formatReadableMath(detailSheet.answer.tutorTip)}</p>
                 </div>
               )}
