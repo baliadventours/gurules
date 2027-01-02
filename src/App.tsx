@@ -11,6 +11,7 @@ import {
 } from './components/HomeworkChatWorkspace.tsx';
 import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { MASCOT_IMAGES } from './components/MascotAssets.ts';
+import { PreSolveAdModal } from './components/PreSolveAdModal.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { PublicLegalPage, type PublicLegalSection } from './components/PublicLegalPage.tsx';
 import { QuizModal } from './components/QuizModal.tsx';
@@ -31,11 +32,13 @@ import {
 } from './lib/mobile.ts';
 import {
   isNativeBillingConfigured,
+  preloadNativeRewardedAd,
   purchaseNativeCoinPackage,
   showNativeRewardedAd,
 } from './lib/nativeMonetization.ts';
 import {
   AD_REWARD_COINS,
+  AD_REWARD_WATCH_SECONDS,
   COIN_PACKAGES,
   SOLVE_COST_COINS,
   WELCOME_BONUS_COINS,
@@ -61,6 +64,36 @@ type ActiveView = 'work' | 'history' | 'coins';
 
 const SESSION_TOKEN_STORAGE_KEY = 'pr_pintar_session_token';
 const CAMERA_INTRO_STORAGE_KEY = 'guru_les_cam_intro_seen';
+const FREE_AD_BREAK_GRACE_PRS = 2;
+const PRE_SOLVE_AD_SECONDS = 15;
+
+function getLocalPrCount(studentId: string): number {
+  try {
+    const raw = window.localStorage.getItem(`guru_les_pr_count_${studentId}`);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setLocalPrCount(studentId: string, nextCount: number): void {
+  try {
+    window.localStorage.setItem(`guru_les_pr_count_${studentId}`, String(Math.max(0, nextCount)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isSafeHttpsUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 function getPublicLegalRoute(pathname: string): PublicLegalSection | null {
   const clean = pathname.replace(/\/+$/, '') || '/';
@@ -232,7 +265,13 @@ export function App() {
   const [paymentMode, setPaymentMode] = useState<'sandbox-preview' | 'binderpay'>('sandbox-preview');
   const [adRewardStatus, setAdRewardStatus] = useState<AdRewardStatus | null>(null);
   const [adSession, setAdSession] = useState<AdRewardSessionStart | null>(null);
+  const [adModalOpen, setAdModalOpen] = useState(false);
+  const [adStartError, setAdStartError] = useState<string | null>(null);
   const [adStarting, setAdStarting] = useState(false);
+  const [webAdDirectLink, setWebAdDirectLink] = useState<string | null>(null);
+  const [adWatchSeconds, setAdWatchSeconds] = useState<number>(AD_REWARD_WATCH_SECONDS);
+  const [adRewardCoinsAmount, setAdRewardCoinsAmount] = useState<number>(AD_REWARD_COINS);
+  const [preSolveAdOpen, setPreSolveAdOpen] = useState(false);
 
   // Profile modal
   const [profileOpen, setProfileOpen] = useState(false);
@@ -287,8 +326,10 @@ export function App() {
       setCameraOpen(false);
       return true;
     }
-    if (adSession) {
+    if (adModalOpen || adSession) {
+      setAdModalOpen(false);
       setAdSession(null);
+      setAdStartError(null);
       return true;
     }
     if (profileOpen) {
@@ -317,18 +358,33 @@ export function App() {
 
   const loadRuntimeConfig = useCallback(async () => {
     try {
+      const isNative = isNativeMobileApp();
       const cfg = await apiRequest<{
         appName?: string;
         packages?: CoinPackage[];
         solveCost?: number;
         welcomeBonus?: number;
+        adRewardCoins?: number;
+        adRewardWatchSeconds?: number;
+        adDirectLink?: string | null;
         paymentMode?: 'sandbox-preview' | 'binderpay';
-      }>('/api/coins/packages');
+      }>(isNative ? '/api/coins/packages?platform=native' : '/api/coins/packages');
       if (cfg.appName && cfg.appName !== 'PR Pintar') setAppName(cfg.appName);
       if (Array.isArray(cfg.packages) && cfg.packages.length > 0) setCoinPackages(cfg.packages);
       if (typeof cfg.solveCost === 'number' && cfg.solveCost >= 1) setSolveCostCoins(cfg.solveCost);
       if (typeof cfg.welcomeBonus === 'number' && cfg.welcomeBonus >= 0) {
         setWelcomeBonusCoins(cfg.welcomeBonus);
+      }
+      if (typeof cfg.adRewardCoins === 'number' && cfg.adRewardCoins >= 1) {
+        setAdRewardCoinsAmount(cfg.adRewardCoins);
+      }
+      if (typeof cfg.adRewardWatchSeconds === 'number' && cfg.adRewardWatchSeconds >= 5) {
+        setAdWatchSeconds(cfg.adRewardWatchSeconds);
+      }
+      if (!isNative) {
+        setWebAdDirectLink(isSafeHttpsUrl(cfg.adDirectLink) ? cfg.adDirectLink! : null);
+      } else {
+        setWebAdDirectLink(null);
       }
       if (cfg.paymentMode) setPaymentMode(cfg.paymentMode);
     } catch {
@@ -414,6 +470,16 @@ export function App() {
       active = false;
     };
   }, [loadRuntimeConfig]);
+
+  // Preload native AdMob rewarded video ad when student is signed in
+  // (and keep historySessions warm so the 2 ad-free PR grace counter is accurate)
+  useEffect(() => {
+    if (!student?.id) return;
+    if (isNativeMobileApp()) {
+      void preloadNativeRewardedAd(student.id);
+    }
+    void loadHistory();
+  }, [student?.id, loadHistory]);
 
   const activeSubject = selectedSubject ?? student?.subjects[0] ?? null;
 
@@ -501,6 +567,9 @@ export function App() {
     setCoinTx([]);
     setAdRewardStatus(null);
     setAdSession(null);
+    setAdModalOpen(false);
+    setAdStartError(null);
+    setPreSolveAdOpen(false);
     setNeedsAuth(false);
     setSolveError(null);
     setInputError(null);
@@ -566,6 +635,7 @@ export function App() {
         if (data.session.status === 'error') {
           setPendingSessionId(null);
           setPendingTurn(null);
+          setPreSolveAdOpen(false);
           setSolveError(
             data.session.errorMessage ||
               'Gagal ngerjain soal. Tenang, koinmu balik otomatis — coba lagi ya!'
@@ -578,6 +648,7 @@ export function App() {
           if (!cancelled) {
             setPendingSessionId(null);
             setPendingTurn(null);
+            setPreSolveAdOpen(false);
             setSolveError(
               'Koneksi terputus saat menunggu jawaban. Cek Riwayat sebentar lagi atau coba kirim ulang ya!'
             );
@@ -751,10 +822,17 @@ export function App() {
       startedAt: Date.now(),
     };
 
+    const priorPrCount = Math.max(historySessions.length, getLocalPrCount(student.id));
+    const shouldShowPreSolveAd = !student.isAdFree && priorPrCount >= FREE_AD_BREAK_GRACE_PRS;
+    setLocalPrCount(student.id, priorPrCount + 1);
+
     setPendingTurn(tempTurn);
     setProcessingSeconds(0);
     setQuestionText('');
     setImageDataUrl(null);
+    if (shouldShowPreSolveAd) {
+      setPreSolveAdOpen(true);
+    }
 
     try {
       const data = await apiRequest<{ session: HomeworkSession; coins?: number }>(
@@ -791,6 +869,8 @@ export function App() {
       ]);
     } catch (err) {
       setPendingTurn(null);
+      setPreSolveAdOpen(false);
+      setLocalPrCount(student.id, priorPrCount);
       setQuestionText(trimmedText);
       if (attachedImage) setImageDataUrl(attachedImage);
 
@@ -853,7 +933,9 @@ export function App() {
         ]);
       }
       if (data.status) setAdRewardStatus(data.status);
+      setAdModalOpen(false);
       setAdSession(null);
+      setAdStartError(null);
       if (data.coins >= solveCostCoins) {
         setNeedsCoins(false);
         setSolveError(null);
@@ -863,20 +945,23 @@ export function App() {
   );
 
   const handleStartAdReward = useCallback(async () => {
-    setAdStarting(true);
-    try {
-      const isNative = isNativeMobileApp();
-      const startedAtMs = Date.now();
-      const session = await apiRequest<AdRewardSessionStart>('/api/coins/ad-reward/start', {
-        method: 'POST',
-        body: JSON.stringify({ platform: isNative ? 'native' : 'web' }),
-      });
+    const isNative = isNativeMobileApp();
+    setAdStartError(null);
 
-      if (isNative) {
-        if (!student) {
-          throw new Error('Yuk masuk dulu sebelum nonton iklan ya.');
-        }
-        const adResult = await showNativeRewardedAd(student.id, session.sessionId);
+    if (isNative) {
+      if (!student) {
+        throw new Error('Yuk masuk dulu sebelum nonton iklan ya.');
+      }
+      setAdStarting(true);
+      try {
+        const startedAtMs = Date.now();
+        // Start server session & open preloaded AdMob video immediately in parallel
+        const sessionPromise = apiRequest<AdRewardSessionStart>('/api/coins/ad-reward/start', {
+          method: 'POST',
+          body: JSON.stringify({ platform: 'native' }),
+        });
+        const adResult = await showNativeRewardedAd(student.id);
+        const session = await sessionPromise;
         if (!adResult.rewarded) {
           throw new Error('Tonton iklannya sampai selesai dulu ya biar koinnya masuk!');
         }
@@ -889,14 +974,44 @@ export function App() {
           );
         }
         await handleClaimAdReward(session.sessionId);
-        return;
+      } finally {
+        setAdStarting(false);
       }
+      return;
+    }
 
+    // WEB: Open cached Monetag Direct Link synchronously inside the click gesture
+    // (avoids popup blockers & eliminates waiting for "Menyiapkan...") AND show modal immediately!
+    if (isSafeHttpsUrl(webAdDirectLink)) {
+      try {
+        window.open(webAdDirectLink!, '_blank', 'noopener,noreferrer');
+      } catch {
+        // Fallback link remains available inside RewardedAdModal
+      }
+    }
+    setAdSession(null);
+    setAdModalOpen(true);
+    setAdStarting(true);
+
+    try {
+      const session = await apiRequest<AdRewardSessionStart>('/api/coins/ad-reward/start', {
+        method: 'POST',
+        body: JSON.stringify({ platform: 'web' }),
+      });
       setAdSession(session);
+      if (isSafeHttpsUrl(session.adUrl)) {
+        setWebAdDirectLink(session.adUrl!);
+      }
+    } catch (err) {
+      setAdStartError(
+        err instanceof Error
+          ? err.message
+          : 'Belum bisa membuka sesi iklan sekarang. Coba sebentar lagi ya!'
+      );
     } finally {
       setAdStarting(false);
     }
-  }, [student, handleClaimAdReward]);
+  }, [student, webAdDirectLink, handleClaimAdReward]);
 
   const handleStartAdFromChat = useCallback(async () => {
     setSolveError(null);
@@ -1059,6 +1174,9 @@ export function App() {
     setActiveView('coins');
     void loadWallet();
     void loadRuntimeConfig();
+    if (isNativeMobileApp() && student?.id) {
+      void preloadNativeRewardedAd(student.id);
+    }
   };
 
   const startFreshChat = () => {
@@ -1359,15 +1477,48 @@ export function App() {
         onDeleteAccount={handleDeleteAccount}
       />
 
-      <RewardedAdModal
-        isOpen={Boolean(adSession)}
-        session={adSession}
-        remainingAfterClaim={
-          adRewardStatus && adSession
-            ? Math.max(0, adRewardStatus.remainingToday - adSession.rewardCoins)
+      <PreSolveAdModal
+        isOpen={preSolveAdOpen}
+        solveInProgress={Boolean(pendingTurn || pendingSessionId)}
+        durationSeconds={PRE_SOLVE_AD_SECONDS}
+        webAdUrl={isNativeMobileApp() ? null : webAdDirectLink}
+        isNativeApp={isNativeMobileApp()}
+        onPlayNativeAd={
+          isNativeMobileApp() && student
+            ? async () => {
+                await showNativeRewardedAd(student.id);
+              }
             : undefined
         }
-        onClose={() => setAdSession(null)}
+        onBuyCoins={() => {
+          setPreSolveAdOpen(false);
+          openCoinsTab();
+        }}
+        onContinue={() => setPreSolveAdOpen(false)}
+      />
+
+      <RewardedAdModal
+        isOpen={adModalOpen}
+        session={adSession}
+        starting={adStarting}
+        fallbackRewardCoins={adRewardStatus?.rewardCoins ?? adRewardCoinsAmount}
+        fallbackWatchSeconds={adRewardStatus?.watchSeconds ?? adWatchSeconds}
+        fallbackAdUrl={isNativeMobileApp() ? null : webAdDirectLink}
+        startError={adStartError}
+        remainingAfterClaim={
+          adRewardStatus
+            ? Math.max(
+                0,
+                adRewardStatus.remainingToday -
+                  (adSession?.rewardCoins ?? adRewardStatus.rewardCoins ?? adRewardCoinsAmount)
+              )
+            : undefined
+        }
+        onClose={() => {
+          setAdModalOpen(false);
+          setAdSession(null);
+          setAdStartError(null);
+        }}
         onClaim={handleClaimAdReward}
       />
 

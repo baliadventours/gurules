@@ -922,12 +922,18 @@ async function handleApiRequest(
         const storedSettings = await loadStoredAppSettings(env.DB);
         const runtime = resolveRuntimeSettings(env, storedSettings);
         const bpEnv = buildEffectiveBinderPayEnv(env, storedSettings);
+        const isNativeClient = url.searchParams.get('platform') === 'native';
         return jsonResponse({
           appName: runtime.appName,
           packages: runtime.packages,
           solveCost: runtime.solveCostCoins,
           followUpCost: FOLLOWUP_COST_COINS,
           welcomeBonus: runtime.welcomeBonusCoins,
+          adRewardCoins: runtime.adRewardCoins,
+          adRewardDailyCap: runtime.adRewardDailyCap,
+          adRewardCooldownSeconds: runtime.adRewardCooldownSeconds,
+          adRewardWatchSeconds: runtime.adRewardWatchSeconds,
+          adDirectLink: isNativeClient ? null : runtime.adRewardDirectLink || null,
           paymentMode: getPaymentGatewayMode(bpEnv),
         });
       }

@@ -1,10 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Coins, ExternalLink, PlayCircle, Sparkles, X } from 'lucide-react';
 import type { AdRewardSessionStart } from '../shared/types.ts';
 
 interface RewardedAdModalProps {
   isOpen: boolean;
   session: AdRewardSessionStart | null;
+  /** True while the ad session is being registered in the background */
+  starting?: boolean;
+  /** Instant optimistic defaults so the modal opens with zero delay */
+  fallbackRewardCoins?: number;
+  fallbackWatchSeconds?: number;
+  fallbackAdUrl?: string | null;
+  /** Optional error while starting the ad session in the background */
+  startError?: string | null;
   remainingAfterClaim?: number;
   onClose: () => void;
   onClaim: (sessionId: string) => Promise<void>;
@@ -23,6 +31,11 @@ function isSafeHttpsUrl(raw?: string | null): boolean {
 export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
   isOpen,
   session,
+  starting = false,
+  fallbackRewardCoins = 1,
+  fallbackWatchSeconds = 15,
+  fallbackAdUrl = null,
+  startError = null,
   remainingAfterClaim,
   onClose,
   onClaim,
@@ -30,19 +43,33 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [claiming, setClaiming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const startedAtRef = useRef<number>(0);
 
-  const watchSeconds = Math.max(5, session?.watchSeconds ?? 15);
-  const hasSponsorLink = isSafeHttpsUrl(session?.adUrl);
+  const rewardCoins = session?.rewardCoins ?? fallbackRewardCoins;
+  const watchSeconds = Math.max(5, session?.watchSeconds ?? fallbackWatchSeconds);
+  const effectiveAdUrl = session?.adUrl ?? fallbackAdUrl;
+  const hasSponsorLink = isSafeHttpsUrl(effectiveAdUrl);
+  const isConfigured = session ? session.configured : Boolean(hasSponsorLink);
 
+  // Reset countdown strictly when the modal transitions from closed -> open
   useEffect(() => {
-    if (!isOpen || !session) return;
+    if (!isOpen) {
+      startedAtRef.current = 0;
+      return;
+    }
+    startedAtRef.current = Date.now();
     setSecondsLeft(watchSeconds);
     setClaiming(false);
     setErrorMsg(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
-    const startedAt = Date.now();
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!startedAtRef.current) startedAtRef.current = Date.now();
+
     const timer = window.setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      const elapsed = Math.floor((Date.now() - startedAtRef.current) / 1000);
       const next = Math.max(0, watchSeconds - elapsed);
       setSecondsLeft(next);
       if (next === 0) {
@@ -53,18 +80,19 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
     return () => {
       window.clearInterval(timer);
     };
-  }, [isOpen, session, watchSeconds]);
+  }, [isOpen, watchSeconds]);
 
-  if (!isOpen || !session) return null;
+  if (!isOpen) return null;
 
   const progressPct = Math.min(
     100,
     Math.max(0, Math.round(((watchSeconds - secondsLeft) / watchSeconds) * 100))
   );
-  const readyToClaim = secondsLeft === 0;
+  const readyToClaim = secondsLeft === 0 && Boolean(session) && !starting && !startError;
+  const displayError = errorMsg || startError;
 
   const handleClaimClick = async () => {
-    if (!readyToClaim || claiming) return;
+    if (!readyToClaim || claiming || !session) return;
     setClaiming(true);
     setErrorMsg(null);
     try {
@@ -97,10 +125,10 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
                 id="rewarded-ad-title"
                 className="font-display text-lg text-[#17253B] sm:text-xl"
               >
-                Tonton Iklan (+{session.rewardCoins} Koin)
+                Tonton Iklan (+{rewardCoins} Koin)
               </h2>
               <p className="text-xs font-semibold text-[#526581]">
-                {session.configured ? 'Iklan sponsor aktif' : 'Mode Simulasi Iklan'}
+                {isConfigured ? 'Iklan sponsor aktif' : 'Mode Simulasi Iklan'}
               </p>
             </div>
           </div>
@@ -115,7 +143,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
           </button>
         </div>
 
-        {/* Clean sponsor stage (zero innerHTML / no auto-popups) */}
+        {/* Clean sponsor stage (zero innerHTML / instant countdown) */}
         <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#FFF4E8] via-[#FBF9F4] to-[#ECFDF5] p-5 text-center ring-1 ring-[#FED7AA]">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-[#FED7AA]">
             {readyToClaim ? (
@@ -129,25 +157,37 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
 
           <p className="mt-3 font-display text-base text-[#17253B]">
             {readyToClaim
-              ? `Yeay! +${session.rewardCoins} Koin siap diklaim`
-              : `Tunggu ${secondsLeft} detik lagi untuk klaim koin`}
+              ? `Yeay! +${rewardCoins} Koin siap diklaim`
+              : secondsLeft === 0 && starting
+                ? 'Menyambungkan klaim koin...'
+                : `Tunggu ${secondsLeft} detik lagi untuk klaim koin`}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-[#526581]">
-            {session.configured
+            {isConfigured
               ? 'Terima kasih sudah mendukung Guru Les! Koin gratis otomatis dipakai lebih dulu saat kamu kerjain PR.'
               : 'Link jaringan iklan belum dipasang, jadi ini hitungan simulasi. Durasi tetap dicek oleh server.'}
           </p>
 
           {hasSponsorLink && (
-            <a
-              href={session.adUrl!}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="playful-press mt-3.5 inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#F97316] bg-white px-4 py-2 text-xs font-bold text-[#EA580C] hover:bg-[#FFF7ED]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              Buka Halaman Sponsor
-            </a>
+            <div className="mt-3.5 flex flex-col items-center gap-1.5">
+              <a
+                href={effectiveAdUrl!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="playful-press inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#F97316] bg-white px-4 py-2 text-xs font-bold text-[#EA580C] hover:bg-[#FFF7ED]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Buka Halaman Sponsor
+              </a>
+              <a
+                href={effectiveAdUrl!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-semibold text-[#6B5A4D] underline decoration-[#FDBA74] underline-offset-2 hover:text-[#EA580C]"
+              >
+                Tab iklan belum terbuka? Buka ulang halaman iklan
+              </a>
+            </div>
           )}
 
           {/* Progress bar */}
@@ -169,12 +209,12 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
           )}
         </div>
 
-        {errorMsg && (
+        {displayError && (
           <div
             className="mt-3 rounded-2xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B] ring-1 ring-[#FECACA]"
             role="alert"
           >
-            {errorMsg}
+            {displayError}
           </div>
         )}
 
@@ -200,10 +240,14 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
             ) : readyToClaim ? (
               <>
                 <Coins className="h-4 w-4" aria-hidden="true" />
-                Klaim +{session.rewardCoins} Koin
+                Klaim +{rewardCoins} Koin
               </>
-            ) : (
+            ) : secondsLeft > 0 ? (
               `Tunggu ${secondsLeft}d`
+            ) : startError ? (
+              'Tidak Tersedia'
+            ) : (
+              'Menyambungkan...'
             )}
           </button>
         </div>

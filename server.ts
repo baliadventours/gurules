@@ -506,9 +506,10 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-app.get('/api/coins/packages', (_req: Request, res: Response) => {
+app.get('/api/coins/packages', (req: Request, res: Response) => {
   const db = loadDb();
   const eff = getEffectiveRuntimeSettings(db);
+  const isNativeClient = String(req.query.platform ?? '').trim() === 'native';
   res.json({
     appName: eff.appName,
     packages: eff.packages,
@@ -519,6 +520,7 @@ app.get('/api/coins/packages', (_req: Request, res: Response) => {
     adRewardDailyCap: eff.adRewardDailyCap,
     adRewardCooldownSeconds: eff.adRewardCooldownSeconds,
     adRewardWatchSeconds: eff.adRewardWatchSeconds,
+    adDirectLink: isNativeClient ? null : eff.adRewardDirectLink || null,
     paymentMode: getPaymentGatewayMode(getEffectiveBinderPayEnv(db)),
   });
 });

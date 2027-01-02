@@ -730,7 +730,7 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
           >
             <PlayCircle className="h-4 w-4" aria-hidden="true" />
             {adStarting
-              ? 'Menyiapkan...'
+              ? 'Membuka...'
               : quotaExhausted
                 ? 'Kuota hari ini habis — balik besok ya!'
                 : cooldownLeft > 0

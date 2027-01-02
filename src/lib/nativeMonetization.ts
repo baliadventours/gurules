@@ -137,31 +137,81 @@ export async function purchaseNativeCoinPackage(
   }
 }
 
+let admobInitPromise: Promise<void> | null = null;
+let preloadedAdKey: string | null = null;
+let preloadPromise: Promise<void> | null = null;
+
+async function ensureAdMobInitialized(isTesting: boolean): Promise<void> {
+  if (admobInitialized) return;
+  if (!admobInitPromise) {
+    admobInitPromise = (async () => {
+      const { AdMob, MaxAdContentRating } = await import('@capacitor-community/admob');
+      await AdMob.initialize({
+        initializeForTesting: isTesting,
+        maxAdContentRating: MaxAdContentRating.General,
+        tagForUnderAgeOfConsent: true,
+      });
+      admobInitialized = true;
+    })().finally(() => {
+      admobInitPromise = null;
+    });
+  }
+  await admobInitPromise;
+}
+
+/**
+ * Preloads a student-safe Google AdMob Rewarded Video Ad in the background
+ * so tapping "Tonton Iklan" opens the video almost instantaneously.
+ */
+export async function preloadNativeRewardedAd(studentId?: string): Promise<void> {
+  if (!isNativeMobileApp()) return;
+  const { adId, isTesting } = getNativeAdMobRewardedConfig();
+  const nextKey = `${adId}:${studentId ?? ''}`;
+  if (preloadedAdKey === nextKey) return;
+  if (preloadPromise) return preloadPromise;
+
+  preloadPromise = (async () => {
+    try {
+      await ensureAdMobInitialized(isTesting);
+      const { AdMob } = await import('@capacitor-community/admob');
+      await AdMob.prepareRewardVideoAd({
+        adId,
+        isTesting,
+        ...(studentId
+          ? {
+              ssv: {
+                userId: studentId,
+              },
+            }
+          : {}),
+      });
+      preloadedAdKey = nextKey;
+    } catch {
+      preloadedAdKey = null;
+    } finally {
+      preloadPromise = null;
+    }
+  })();
+
+  await preloadPromise;
+}
+
 /**
  * Loads and displays a native, student-safe Google AdMob Rewarded Video Ad.
+ * Reuses a preloaded ad when ready for instant playback.
  * Resolves { rewarded: true } ONLY after the SDK confirms the user earned the reward.
  */
 export async function showNativeRewardedAd(
   studentId: string,
-  sessionId: string
+  sessionId?: string
 ): Promise<{ rewarded: boolean; cancelled?: boolean; isTesting: boolean }> {
   if (!isNativeMobileApp()) {
     throw new Error('Iklan native hanya tersedia di aplikasi Android / iOS.');
   }
 
-  const { AdMob, MaxAdContentRating, RewardAdPluginEvents } = await import(
-    '@capacitor-community/admob'
-  );
+  const { AdMob, RewardAdPluginEvents } = await import('@capacitor-community/admob');
   const { adId, isTesting } = getNativeAdMobRewardedConfig();
-
-  if (!admobInitialized) {
-    await AdMob.initialize({
-      initializeForTesting: isTesting,
-      maxAdContentRating: MaxAdContentRating.General,
-      tagForUnderAgeOfConsent: true,
-    });
-    admobInitialized = true;
-  }
+  await ensureAdMobInitialized(isTesting);
 
   let earned = false;
   const handles: Array<{ remove: () => Promise<void> }> = [];
@@ -189,14 +239,26 @@ export async function showNativeRewardedAd(
       })
     );
 
-    await AdMob.prepareRewardVideoAd({
-      adId,
-      isTesting,
-      ssv: {
-        userId: studentId,
-        customData: sessionId,
-      },
-    });
+    // Wait briefly if a preload is already mid-flight, otherwise prepare now
+    if (preloadPromise) {
+      await preloadPromise;
+    }
+    const expectedKey = `${adId}:${studentId}`;
+    const canUsePreloaded = preloadedAdKey === expectedKey || preloadedAdKey === `${adId}:`;
+
+    if (!canUsePreloaded) {
+      await AdMob.prepareRewardVideoAd({
+        adId,
+        isTesting,
+        ssv: {
+          userId: studentId,
+          ...(sessionId ? { customData: sessionId } : {}),
+        },
+      });
+    }
+
+    // Consume the preloaded slot immediately so the next ad prepares cleanly
+    preloadedAdKey = null;
 
     const rewardItem = await AdMob.showRewardVideoAd();
     if (rewardItem && typeof rewardItem.amount === 'number' && rewardItem.amount > 0) {
@@ -215,9 +277,12 @@ export async function showNativeRewardedAd(
       isTesting,
     };
   } catch (err) {
+    preloadedAdKey = null;
     console.error('[AdMob rewarded ad error]', err);
     throw new Error('Iklan video belum tersedia saat ini. Coba lagi sebentar lagi ya!');
   } finally {
     await Promise.allSettled(handles.map((h) => h.remove()));
+    // Warm up the next ad in background without blocking the user
+    void preloadNativeRewardedAd(studentId);
   }
 }
