@@ -45,7 +45,13 @@ interface CoinShopViewProps {
   solveCost?: number;
   adRewardStatus: AdRewardStatus | null;
   adStarting?: boolean;
+  isNativeApp?: boolean;
+  nativePlatform?: 'ios' | 'android' | 'web';
+  nativeBillingConfigured?: boolean;
   onWatchAd: () => Promise<void>;
+  onNativePurchase?: (
+    packageId: string
+  ) => Promise<{ purchased: boolean; cancelled?: boolean; synced: boolean }>;
   onCreateCheckout: (
     packageId: string,
     paymentMethod: PaymentMethodId
@@ -87,12 +93,17 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
   solveCost = SOLVE_COST_COINS,
   adRewardStatus,
   adStarting = false,
+  isNativeApp = false,
+  nativePlatform = 'web',
+  nativeBillingConfigured = false,
   onWatchAd,
+  onNativePurchase,
   onCreateCheckout,
   onCheckOrderStatus,
   onCancelOrder,
   onBackToStudy,
 }) => {
+  const storeName = nativePlatform === 'ios' ? 'App Store' : 'Google Play';
   const availablePackages = packages && packages.length > 0 ? packages : COIN_PACKAGES;
   const [selectedPkgId, setSelectedPkgId] = useState<string>(
     availablePackages.find((p) => p.featured)?.id ?? availablePackages[0].id
@@ -244,6 +255,20 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
     setSuccessMsg(null);
     setBuying(true);
     try {
+      if (isNativeApp) {
+        if (!onNativePurchase) {
+          throw new Error(`Pembelian ${storeName} belum tersedia.`);
+        }
+        const res = await onNativePurchase(activePkg.id);
+        if (res.cancelled) return;
+        setSuccessMsg(
+          res.synced
+            ? `Yeay! +${activePkg.coins} Koin dari ${activePkg.name} via ${storeName} udah masuk ke akun kamu.`
+            : `Pembelian ${storeName} berhasil! Koin kamu sedang disinkronkan dalam beberapa detik.`
+        );
+        return;
+      }
+
       const res = await onCreateCheckout(activePkg.id, paymentMethod);
       if (res.order && res.order.status === 'pending') {
         setActiveOrder(res.order);
@@ -504,10 +529,18 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
             Isi Koin Buat Beresin PR
           </h2>
           <p className="mt-0.5 text-sm text-[#6B5A4D]">
-            Pilih paket yang pas — pembayaran diproses aman lewat BinderPay.
+            {isNativeApp
+              ? `Pembayaran aman lewat ${storeName} (mendukung GoPay, DANA, OVO, ShopeePay, pulsa & kartu).`
+              : 'Pilih paket yang pas — pembayaran diproses aman lewat BinderPay.'}
           </p>
 
-          {paymentMode === 'sandbox-preview' && (
+          {isNativeApp && !nativeBillingConfigured && (
+            <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
+              <strong className="font-bold">Menunggu Konfigurasi {storeName}:</strong> Kunci publik RevenueCat belum diisi pada build aplikasi ini. Kamu tetap bisa kumpulkan koin gratis dari iklan video di bawah!
+            </div>
+          )}
+
+          {!isNativeApp && paymentMode === 'sandbox-preview' && (
             <div className="mt-3 rounded-2xl bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E] ring-1 ring-[#FDE68A]">
               <strong className="font-bold">Mode Simulasi:</strong> Kunci API BinderPay belum diisi, jadi kamu bisa langsung tes beli koin tanpa bayar beneran.
             </div>
@@ -558,37 +591,39 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
             })}
           </div>
 
-          {/* Payment method buttons */}
-          <div className="mt-4">
-            <div className="flex items-center gap-1.5">
-              <CreditCard className="h-4 w-4 text-[#F97316]" aria-hidden="true" />
-              <h3 className="font-display text-base text-[#17253B]">
-                Pilih cara bayar
-              </h3>
+          {/* Payment method buttons (Web BinderPay only — Play Store/App Store uses native billing sheet) */}
+          {!isNativeApp && (
+            <div className="mt-4">
+              <div className="flex items-center gap-1.5">
+                <CreditCard className="h-4 w-4 text-[#F97316]" aria-hidden="true" />
+                <h3 className="font-display text-base text-[#17253B]">
+                  Pilih cara bayar
+                </h3>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {PAYMENT_METHODS.map((method) => {
+                  const selected = paymentMethod === method.id;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(method.id)}
+                      className={`playful-press min-h-[40px] rounded-xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        selected
+                          ? 'border-[#F97316] bg-[#F97316] text-white'
+                          : 'border-[#F3DFC8] bg-[#FFFBF7] text-[#334155] hover:border-[#FDBA74]'
+                      }`}
+                    >
+                      {method.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-xs text-[#6B5A4D]">
+                {PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.note}
+              </p>
             </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {PAYMENT_METHODS.map((method) => {
-                const selected = paymentMethod === method.id;
-                return (
-                  <button
-                    key={method.id}
-                    type="button"
-                    onClick={() => setPaymentMethod(method.id)}
-                    className={`playful-press min-h-[40px] rounded-xl border px-3.5 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
-                      selected
-                        ? 'border-[#F97316] bg-[#F97316] text-white'
-                        : 'border-[#F3DFC8] bg-[#FFFBF7] text-[#334155] hover:border-[#FDBA74]'
-                    }`}
-                  >
-                    {method.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-1.5 text-xs text-[#6B5A4D]">
-              {PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.note}
-            </p>
-          </div>
+          )}
 
           {successMsg && (
             <div
@@ -621,15 +656,17 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
             </div>
             <button
               type="button"
-              disabled={buying}
+              disabled={buying || (isNativeApp && !nativeBillingConfigured)}
               onClick={handleCheckout}
               className="playful-press inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#F97316] px-6 py-2.5 font-display text-base text-white shadow-sm hover:bg-[#EA580C] disabled:opacity-50 sm:w-auto whitespace-nowrap shrink-0"
             >
               {buying
                 ? 'Menyiapkan Pembayaran...'
-                : paymentMode === 'binderpay'
-                  ? 'Bayar via BinderPay'
-                  : `Beli ${activePkg.name}`}
+                : isNativeApp
+                  ? `Beli via ${storeName}`
+                  : paymentMode === 'binderpay'
+                    ? 'Bayar via BinderPay'
+                    : `Beli ${activePkg.name}`}
             </button>
           </div>
         </div>
@@ -647,7 +684,9 @@ export const CoinShopView: React.FC<CoinShopViewProps> = ({
                 Koin Gratis (Nonton Iklan)
               </h3>
               <p className="mt-0.5 text-xs text-[#6B5A4D] sm:text-sm">
-                1 iklan = +{rewardCoins} Koin · maks {dailyCap} Koin/hari · jeda {adCooldownRule} detik
+                {isNativeApp
+                  ? `Video iklan aman siswa (Google AdMob) · 1 iklan = +${rewardCoins} Koin · maks ${dailyCap}/hari`
+                  : `1 iklan = +${rewardCoins} Koin · maks ${dailyCap} Koin/hari · jeda ${adCooldownRule} detik`}
               </p>
             </div>
           </div>

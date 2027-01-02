@@ -156,6 +156,7 @@ export interface Env extends CloudflareAIEnv, BinderPayEnv {
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   ADMIN_SETUP_SECRET?: string;
+  REVENUECAT_WEBHOOK_SECRET?: string;
 }
 
 interface PasswordResetRow {
@@ -897,7 +898,9 @@ async function handleApiRequest(
   const method = request.method.toUpperCase();
 
   const isExternalWebhook =
-    pathname === '/api/payments/binderpay/webhook' || pathname === '/api/ads/postback';
+    pathname === '/api/payments/binderpay/webhook' ||
+    pathname === '/api/payments/revenuecat/webhook' ||
+    pathname === '/api/ads/postback';
   if (
     !isExternalWebhook &&
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
@@ -1260,6 +1263,140 @@ async function handleApiRequest(
         return jsonResponse(buildBinderPayWebhookAck(event.type), 200);
       }
 
+      // POST /api/payments/revenuecat/webhook (Google Play Billing / Apple IAP via RevenueCat)
+      if (pathname === '/api/payments/revenuecat/webhook' && method === 'POST') {
+        const expectedSecret =
+          typeof env.REVENUECAT_WEBHOOK_SECRET === 'string'
+            ? env.REVENUECAT_WEBHOOK_SECRET.trim()
+            : '';
+        if (!expectedSecret) {
+          return jsonResponse(
+            { error: 'RevenueCat webhook belum dikonfigurasi.' },
+            503
+          );
+        }
+        const authHeader = (request.headers.get('authorization') || '').trim();
+        const providedSecret = authHeader.toLowerCase().startsWith('bearer ')
+          ? authHeader.slice(7).trim()
+          : authHeader;
+        const enc = new TextEncoder();
+        const okAuth =
+          providedSecret.length > 0 &&
+          timingSafeEqualBytes(enc.encode(providedSecret), enc.encode(expectedSecret));
+        if (!okAuth) {
+          return jsonResponse({ error: 'Authorization webhook tidak valid.' }, 401);
+        }
+
+        const payload = (await request.json().catch(() => ({}))) as {
+          event?: Record<string, unknown>;
+        };
+        const event = payload?.event ?? {};
+        const eventType = sanitizeText(event.type, 48).toUpperCase();
+        if (eventType === 'TEST') {
+          return jsonResponse({ ok: true, test: true }, 200);
+        }
+        if (eventType !== 'INITIAL_PURCHASE' && eventType !== 'NON_RENEWING_PURCHASE') {
+          return jsonResponse({ ok: true, ignored: true, eventType }, 200);
+        }
+
+        const studentId = sanitizeText(event.app_user_id, 80);
+        const rawProductId = sanitizeText(event.product_id, 120);
+        const productId = rawProductId.split(':')[0].trim();
+        const eventId = sanitizeText(event.transaction_id || event.id, 120);
+        const store = sanitizeText(event.store, 32).toUpperCase();
+        const envMode = sanitizeText(event.environment, 24).toUpperCase();
+
+        if (!studentId || !productId || !eventId) {
+          return jsonResponse({ error: 'Payload event RevenueCat tidak lengkap.' }, 400);
+        }
+
+        const storedSettings = await loadStoredAppSettings(env.DB);
+        const runtime = resolveRuntimeSettings(env, storedSettings);
+        const pkg =
+          runtime.packages.find((p) => p.id === productId) || findCoinPackage(productId);
+        if (!pkg) {
+          return jsonResponse({ ok: true, ignored: 'unknown_product', productId }, 200);
+        }
+
+        const studentRow = await env.DB.prepare(
+          'SELECT id, coins FROM students WHERE id = ? LIMIT 1'
+        )
+          .bind(studentId)
+          .first<{ id: string; coins: number }>();
+        if (!studentRow) {
+          return jsonResponse({ error: 'Akun siswa tidak ditemukan.' }, 404);
+        }
+
+        const partnerRef = `rc:${eventId}`;
+        const existingOrder = await env.DB.prepare(
+          'SELECT id FROM payment_orders WHERE partner_ref = ? LIMIT 1'
+        )
+          .bind(partnerRef)
+          .first<{ id: string }>();
+        if (existingOrder) {
+          return jsonResponse({ ok: true, duplicate: true }, 200);
+        }
+
+        const provider = store === 'APP_STORE' ? 'apple_iap' : 'google_play';
+        const isSandbox = envMode === 'SANDBOX';
+        const now = new Date().toISOString();
+        const orderId = randomId('ord');
+
+        const inserted = await env.DB.prepare(
+          `INSERT INTO payment_orders (
+            id, partner_ref, external_ref, student_id, package_id, package_name,
+            coins, amount_idr, payment_method, provider, status,
+            is_sandbox, paid_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'qris', ?, 'paid', ?, ?, ?, ?)`
+        )
+          .bind(
+            orderId,
+            partnerRef,
+            eventId,
+            studentId,
+            pkg.id,
+            pkg.name,
+            pkg.coins,
+            pkg.priceIdr,
+            provider,
+            isSandbox ? 1 : 0,
+            now,
+            now,
+            now
+          )
+          .run()
+          .catch(() => null);
+
+        if (!inserted) {
+          return jsonResponse({ ok: true, duplicate: true }, 200);
+        }
+
+        await env.DB.prepare(
+          'UPDATE students SET coins = coins + ?, paid_coins = paid_coins + ?, updated_at = ? WHERE id = ?'
+        )
+          .bind(pkg.coins, pkg.coins, now, studentId)
+          .run();
+
+        const updatedRow = await env.DB.prepare('SELECT coins FROM students WHERE id = ? LIMIT 1')
+          .bind(studentId)
+          .first<{ coins: number }>();
+
+        const storeLabel = provider === 'apple_iap' ? 'App Store' : 'Google Play';
+        await insertCoinTx(env.DB, {
+          studentId,
+          type: 'topup',
+          amount: pkg.coins,
+          balanceAfter: updatedRow?.coins ?? studentRow.coins + pkg.coins,
+          description: `Beli ${pkg.name} via ${storeLabel} (+${pkg.coins} Koin)`,
+          packageId: pkg.id,
+          priceIdr: pkg.priceIdr,
+          isSandbox,
+          createdAt: now,
+        });
+
+        return jsonResponse({ ok: true, credited: pkg.coins, coins: updatedRow?.coins ?? null }, 200);
+      }
+
       // POST /api/coins/topup (sandbox-only fallback; blocked when BinderPay is live)
       if (pathname === '/api/coins/topup' && method === 'POST') {
         const storedSettings = await loadStoredAppSettings(env.DB);
@@ -1372,14 +1509,17 @@ async function handleApiRequest(
           .bind(sessionId, student.id, runtime.adRewardCoins, dayKey, startedAt, expiresAt)
           .run();
 
-        const adUrl = runtime.adRewardDirectLink || null;
+        const startBody = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const isNativeClient = sanitizeText(startBody.platform, 20) === 'native';
+        // Never expose Monetag direct links inside native Play Store / App Store apps
+        const adUrl = isNativeClient ? null : runtime.adRewardDirectLink || null;
         const startPayload: AdRewardSessionStart = {
           sessionId,
           rewardCoins: runtime.adRewardCoins,
           watchSeconds: status.watchSeconds,
           expiresAt,
           adUrl,
-          configured: Boolean(adUrl),
+          configured: isNativeClient ? true : Boolean(adUrl),
         };
         return jsonResponse(startPayload, 201);
       }

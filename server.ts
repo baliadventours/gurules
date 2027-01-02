@@ -472,7 +472,10 @@ app.use('/api', (req, res, next) => {
     res.status(corsOrigin ? 204 : 403).end();
     return;
   }
-  const isWebhook = req.path === '/payments/binderpay/webhook' || req.path === '/ads/postback';
+  const isWebhook =
+    req.path === '/payments/binderpay/webhook' ||
+    req.path === '/payments/revenuecat/webhook' ||
+    req.path === '/ads/postback';
   if (!isWebhook && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !checkMutationOrigin(req)) {
     res.status(403).json({ error: 'Permintaan lintas origin tidak diizinkan.' });
     return;
@@ -772,6 +775,108 @@ app.post('/api/payments/binderpay/webhook', async (req: Request, res: Response) 
   res.json(buildBinderPayWebhookAck(event.type));
 });
 
+app.post('/api/payments/revenuecat/webhook', (req: Request, res: Response) => {
+  const expectedSecret = (process.env.REVENUECAT_WEBHOOK_SECRET || '').trim();
+  if (!expectedSecret) {
+    res.status(503).json({ error: 'RevenueCat webhook belum dikonfigurasi.' });
+    return;
+  }
+  const authHeader = (req.header('authorization') || '').trim();
+  const providedSecret = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : authHeader;
+  const enc = new TextEncoder();
+  const okAuth =
+    providedSecret.length > 0 &&
+    timingSafeEqualBytes(enc.encode(providedSecret), enc.encode(expectedSecret));
+  if (!okAuth) {
+    res.status(401).json({ error: 'Authorization webhook tidak valid.' });
+    return;
+  }
+
+  const payload = (req.body ?? {}) as { event?: Record<string, unknown> };
+  const event = payload?.event ?? {};
+  const eventType = sanitizeText(event.type, 48).toUpperCase();
+  if (eventType === 'TEST') {
+    res.json({ ok: true, test: true });
+    return;
+  }
+  if (eventType !== 'INITIAL_PURCHASE' && eventType !== 'NON_RENEWING_PURCHASE') {
+    res.json({ ok: true, ignored: true, eventType });
+    return;
+  }
+
+  const studentId = sanitizeText(event.app_user_id, 80);
+  const rawProductId = sanitizeText(event.product_id, 120);
+  const productId = rawProductId.split(':')[0].trim();
+  const eventId = sanitizeText(event.transaction_id || event.id, 120);
+  const store = sanitizeText(event.store, 32).toUpperCase();
+  const envMode = sanitizeText(event.environment, 24).toUpperCase();
+  if (!studentId || !productId || !eventId) {
+    res.status(400).json({ error: 'Payload event RevenueCat tidak lengkap.' });
+    return;
+  }
+
+  const db = loadDb();
+  const eff = getEffectiveRuntimeSettings(db);
+  const pkg = eff.packages.find((p) => p.id === productId) ?? findCoinPackage(productId);
+  if (!pkg) {
+    res.json({ ok: true, ignored: 'unknown_product', productId });
+    return;
+  }
+  const student = db.students.find((s) => s.id === studentId);
+  if (!student) {
+    res.status(404).json({ error: 'Akun siswa tidak ditemukan.' });
+    return;
+  }
+  const partnerRef = `rc:${eventId}`;
+  if (db.paymentOrders.some((o) => o.partnerRef === partnerRef)) {
+    res.json({ ok: true, duplicate: true });
+    return;
+  }
+
+  const provider = store === 'APP_STORE' ? 'apple_iap' : 'google_play';
+  const isSandbox = envMode === 'SANDBOX';
+  const now = new Date().toISOString();
+  db.paymentOrders.push({
+    id: randomId('ord'),
+    partnerRef,
+    externalRef: eventId,
+    studentId,
+    packageId: pkg.id,
+    packageName: pkg.name,
+    coins: pkg.coins,
+    amountIdr: pkg.priceIdr,
+    paymentMethod: 'qris',
+    provider,
+    status: 'paid',
+    isSandbox,
+    paidAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+  student.coins = (typeof student.coins === 'number' ? student.coins : 0) + pkg.coins;
+  student.paidCoins = (typeof student.paidCoins === 'number' ? student.paidCoins : 0) + pkg.coins;
+  student.isAdFree = student.paidCoins > 0;
+  student.updatedAt = now;
+
+  const storeLabel = provider === 'apple_iap' ? 'App Store' : 'Google Play';
+  db.coinTransactions.push({
+    id: randomId('tx'),
+    studentId,
+    type: 'topup',
+    amount: pkg.coins,
+    balanceAfter: student.coins,
+    description: `Beli ${pkg.name} via ${storeLabel} (+${pkg.coins} Koin)`,
+    packageId: pkg.id,
+    priceIdr: pkg.priceIdr,
+    isSandbox,
+    createdAt: now,
+  });
+  saveDb(db);
+  res.json({ ok: true, credited: pkg.coins, coins: student.coins });
+});
+
 app.post('/api/coins/topup', async (req: Request, res: Response) => {
   const db = loadDb();
   if (isBinderPayConfigured(getEffectiveBinderPayEnv(db))) {
@@ -881,14 +986,16 @@ app.post('/api/coins/ad-reward/start', async (req: Request, res: Response) => {
   db.adRewardSessions.push(session);
   saveDb(db);
 
-  const adUrl = getSafeAdUrl(db);
+  const startBody = (req.body ?? {}) as Record<string, unknown>;
+  const isNativeClient = sanitizeText(startBody.platform, 20) === 'native';
+  const adUrl = isNativeClient ? null : getSafeAdUrl(db);
   const payload: AdRewardSessionStart = {
     sessionId: session.id,
     rewardCoins: eff.adRewardCoins,
     watchSeconds: status.watchSeconds,
     expiresAt: session.expiresAt,
     adUrl,
-    configured: Boolean(adUrl),
+    configured: isNativeClient ? true : Boolean(adUrl),
   };
   res.status(201).json(payload);
 });

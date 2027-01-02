@@ -93,7 +93,7 @@ export interface PaymentOrder {
   coins: number;
   amountIdr: number;
   paymentMethod: PaymentMethodId;
-  provider: 'binderpay' | 'sandbox';
+  provider: 'binderpay' | 'sandbox' | 'google_play' | 'apple_iap';
   status: PaymentOrderStatus;
   qrString?: string | null;
   vaNumber?: string | null;

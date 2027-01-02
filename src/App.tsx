@@ -24,10 +24,16 @@ import {
 } from './components/StudentAuthView.tsx';
 import {
   captureNativePhoto,
+  getMobilePlatform,
   initNativeMobileShell,
   isNativeMobileApp,
   resolveApiUrl,
 } from './lib/mobile.ts';
+import {
+  isNativeBillingConfigured,
+  purchaseNativeCoinPackage,
+  showNativeRewardedAd,
+} from './lib/nativeMonetization.ts';
 import {
   AD_REWARD_COINS,
   COIN_PACKAGES,
@@ -816,31 +822,6 @@ export function App() {
     setThreadSessions((prev) => prev.filter((item) => item.id !== sessionId));
   };
 
-  const handleStartAdReward = useCallback(async () => {
-    setAdStarting(true);
-    try {
-      const session = await apiRequest<AdRewardSessionStart>('/api/coins/ad-reward/start', {
-        method: 'POST',
-      });
-      setAdSession(session);
-    } finally {
-      setAdStarting(false);
-    }
-  }, []);
-
-  const handleStartAdFromChat = useCallback(async () => {
-    setSolveError(null);
-    try {
-      await handleStartAdReward();
-    } catch (err) {
-      setSolveError(
-        err instanceof Error
-          ? err.message
-          : 'Belum bisa membuka iklan sekarang. Coba sebentar lagi ya!'
-      );
-    }
-  }, [handleStartAdReward]);
-
   const handleClaimAdReward = useCallback(
     async (sessionId: string) => {
       const data = await apiRequest<{
@@ -879,6 +860,117 @@ export function App() {
       }
     },
     [solveCostCoins]
+  );
+
+  const handleStartAdReward = useCallback(async () => {
+    setAdStarting(true);
+    try {
+      const isNative = isNativeMobileApp();
+      const startedAtMs = Date.now();
+      const session = await apiRequest<AdRewardSessionStart>('/api/coins/ad-reward/start', {
+        method: 'POST',
+        body: JSON.stringify({ platform: isNative ? 'native' : 'web' }),
+      });
+
+      if (isNative) {
+        if (!student) {
+          throw new Error('Yuk masuk dulu sebelum nonton iklan ya.');
+        }
+        const adResult = await showNativeRewardedAd(student.id, session.sessionId);
+        if (!adResult.rewarded) {
+          throw new Error('Tonton iklannya sampai selesai dulu ya biar koinnya masuk!');
+        }
+        // Respect server-side minimum watch duration if a short test ad finishes early
+        const elapsedMs = Date.now() - startedAtMs;
+        const requiredMs = Math.max(5, session.watchSeconds) * 1000;
+        if (elapsedMs < requiredMs) {
+          await new Promise<void>((resolve) =>
+            window.setTimeout(resolve, requiredMs - elapsedMs)
+          );
+        }
+        await handleClaimAdReward(session.sessionId);
+        return;
+      }
+
+      setAdSession(session);
+    } finally {
+      setAdStarting(false);
+    }
+  }, [student, handleClaimAdReward]);
+
+  const handleStartAdFromChat = useCallback(async () => {
+    setSolveError(null);
+    try {
+      await handleStartAdReward();
+    } catch (err) {
+      setSolveError(
+        err instanceof Error
+          ? err.message
+          : 'Belum bisa membuka iklan sekarang. Coba sebentar lagi ya!'
+      );
+    }
+  }, [handleStartAdReward]);
+
+  const handleNativePurchase = useCallback(
+    async (packageId: string): Promise<{ purchased: boolean; cancelled?: boolean; synced: boolean }> => {
+      if (!student) {
+        throw new Error('Yuk masuk dulu sebelum beli koin ya.');
+      }
+      const prevCoins = student.coins;
+      const result = await purchaseNativeCoinPackage(student.id, packageId);
+      if (!result.purchased) {
+        return { purchased: false, cancelled: result.cancelled, synced: false };
+      }
+
+      // Wait briefly for the server-side RevenueCat webhook to credit coins in D1
+      let synced = false;
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 1500));
+        try {
+          const walletData = await apiRequest<{
+            coins: number;
+            freeCoins?: number;
+            paidCoins?: number;
+            isAdFree?: boolean;
+            transactions: CoinTransaction[];
+          }>('/api/coins/wallet');
+          if (walletData.coins > prevCoins) {
+            setCoinTx(Array.isArray(walletData.transactions) ? walletData.transactions : []);
+            setStudent((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    coins: walletData.coins,
+                    freeCoins:
+                      typeof walletData.freeCoins === 'number'
+                        ? walletData.freeCoins
+                        : prev.freeCoins,
+                    paidCoins:
+                      typeof walletData.paidCoins === 'number'
+                        ? walletData.paidCoins
+                        : prev.paidCoins,
+                    isAdFree:
+                      typeof walletData.isAdFree === 'boolean'
+                        ? walletData.isAdFree
+                        : prev.isAdFree,
+                  }
+                : prev
+            );
+            setNeedsCoins(false);
+            setSolveError(null);
+            synced = true;
+            break;
+          }
+        } catch {
+          // Keep polling gently
+        }
+      }
+      if (!synced) {
+        await loadWallet();
+      }
+      return { purchased: true, synced };
+    },
+    [student, loadWallet]
   );
 
   const handleCreateCheckout = useCallback(
@@ -1205,7 +1297,11 @@ export function App() {
                   solveCost={solveCostCoins}
                   adRewardStatus={adRewardStatus}
                   adStarting={adStarting}
+                  isNativeApp={isNativeMobileApp()}
+                  nativePlatform={getMobilePlatform()}
+                  nativeBillingConfigured={isNativeBillingConfigured()}
                   onWatchAd={handleStartAdReward}
+                  onNativePurchase={handleNativePurchase}
                   onCreateCheckout={handleCreateCheckout}
                   onCheckOrderStatus={handleCheckOrderStatus}
                   onCancelOrder={handleCancelOrder}

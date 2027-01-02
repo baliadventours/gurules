@@ -28,6 +28,8 @@ if (fs.existsSync(manifestPath)) {
     '<uses-permission android:name="android.permission.CAMERA" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+    '<uses-permission android:name="com.android.vending.BILLING" />',
+    '<uses-permission android:name="com.google.android.gms.permission.AD_ID" />',
     '<uses-feature android:name="android.hardware.camera" android:required="false" />',
   ];
 
@@ -43,8 +45,25 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
+  // Required by Google Mobile Ads SDK (prevents startup crash).
+  // Defaults to Google's official public test App ID until ADMOB_ANDROID_APP_ID is set.
+  const admobAppId =
+    (process.env.ADMOB_ANDROID_APP_ID || process.env.VITE_ADMOB_ANDROID_APP_ID || '').trim() ||
+    'ca-app-pub-3940256099942544~3347511713';
+  const admobMetaTag = `<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />`;
+  if (manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
+    manifest = manifest.replace(
+      /<meta-data\s+android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"\s+android:value="[^"]*"\s*\/>/,
+      admobMetaTag
+    );
+  } else {
+    manifest = manifest.replace('</application>', `        ${admobMetaTag}\n    </application>`);
+  }
+
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('Updated AndroidManifest.xml with camera/gallery permissions and security flags.');
+  console.log(
+    `Updated AndroidManifest.xml with camera/billing/AdMob permissions (AdMob App ID: ${admobAppId}).`
+  );
 }
 
 // 2. Patch android/app/build.gradle for dynamic versionCode/versionName + Play Store release signing

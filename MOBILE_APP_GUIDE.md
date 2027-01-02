@@ -88,8 +88,41 @@ Setiap kali ada pembaruan tampilan web, sinkronkan lalu buka Xcode atau Android 
 
 ---
 
-## 7. Catatan Penting Pembayaran Koin di App Store & Google Play
+## 7. Setup Pembayaran Koin (Google Play Billing) & Iklan (Google AdMob)
 
-Apple App Store dan Google Play mewajibkan pembelian item digital (seperti **paket koin**) di dalam aplikasi native menggunakan **In-App Purchase (Apple IAP / Google Play Billing)**.
-- Di versi **Web (`gurules.web.id`)**, pembayaran QRIS & Virtual Account via BinderPay tetap bekerja normal.
-- Untuk versi **App Store & Google Play**, disarankan memasang **RevenueCat (`@revenuecat/purchases-capacitor`)** dan webhook server-side sebelum submit review agar pembelian koin lolos 100% kebijakan kedua store.
+Aplikasi sudah otomatis memisahkan alur **Web** dan **Android/iOS Native**:
+- **Website (`gurules.web.id`)** → tetap memakai **BinderPay (QRIS/VA)** & **Monetag**
+- **Aplikasi Android (`.aab` Play Store)** → memakai **Google Play Billing (via RevenueCat)** & **Google AdMob Rewarded Video** (aman & patuh kebijakan Google Play!)
+
+### A. Setup Google Play Billing (via RevenueCat)
+1. Di **Google Play Console** → **Monetize → Products → In-app products**, buat 4 produk **consumable** dengan Product ID persis sama:
+   - `pack_santai` (Rp 5.000 — 20 Koin)
+   - `pack_rajin` (Rp 12.000 — 60 Koin)
+   - `pack_juara` (Rp 25.000 — 150 Koin)
+   - `pack_sultan` (Rp 55.000 — 400 Koin)
+2. Buat akun gratis di **RevenueCat** (`revenuecat.com`), hubungkan ke Google Play Console (app package `id.web.gurules.app`), lalu impor 4 produk di atas.
+3. Di RevenueCat → **Integrations → Webhooks**, arahkan ke:
+   - **URL:** `https://gurules.web.id/api/payments/revenuecat/webhook`
+   - **Authorization header:** `Bearer <REVENUECAT_WEBHOOK_SECRET>`
+4. Pasang secret webhook di Cloudflare:
+   ```bash
+   wrangler secret put REVENUECAT_WEBHOOK_SECRET
+   ```
+5. Salin **Public Android API Key** dari RevenueCat (`goog_...`), lalu build mobile dengan:
+   ```bash
+   VITE_REVENUECAT_ANDROID_KEY=goog_xxxx npm run mobile:sync
+   ```
+
+### B. Setup Google AdMob (Rewarded Video — Aman untuk Siswa)
+1. Buat akun di **Google AdMob** (`admob.google.com`) dan daftarkan aplikasi Android `Guru Les` (`id.web.gurules.app`).
+2. Di menu **Blocking controls**, blokir kategori sensitif (judi/dewasa/dll.) agar aman untuk siswa SD/SMP/SMA.
+3. Buat 1 unit iklan bertipe **Rewarded** (catat **App ID** `ca-app-pub-...~...` dan **Rewarded Ad Unit ID** `ca-app-pub-.../...`).
+4. Sebelum build rilis di Android Studio, jalankan di Terminal:
+   ```bash
+   ADMOB_ANDROID_APP_ID=ca-app-pub-XXXX~YYYY \
+   VITE_ADMOB_REWARDED_ID_ANDROID=ca-app-pub-XXXX/ZZZZ \
+   VITE_REVENUECAT_ANDROID_KEY=goog_xxxx \
+   npm run mobile:build && npm run mobile:android:configure && npx cap sync android
+   ```
+   *(Selama masih tahap uji coba, jika variabel AdMob dikosongkan, aplikasi otomatis memakai **Google Official Test Ad ID** supaya aman dari ban/invalid traffic.)*
+
