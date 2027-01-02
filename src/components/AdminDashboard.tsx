@@ -173,6 +173,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [authSetupSecret, setAuthSetupSecret] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -304,7 +305,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401 && url !== '/api/admin/auth/login') {
+        if (
+          res.status === 401 &&
+          url !== '/api/admin/auth/login' &&
+          url !== '/api/admin/auth/setup'
+        ) {
           setAdmin(null);
           setAdminToken(null);
         }
@@ -456,10 +461,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     setAuthSubmitting(true);
     try {
+      const setupHeaders: Record<string, string> = {};
+      if (authSetupSecret.trim()) {
+        setupHeaders['X-Admin-Setup-Secret'] = authSetupSecret.trim();
+      }
       const res = await adminFetch<{ admin: AdminAccountPublic; adminToken: string }>(
         '/api/admin/auth/setup',
         {
           method: 'POST',
+          headers: setupHeaders,
           body: JSON.stringify({
             name: authName.trim(),
             email: authEmail.trim(),
@@ -474,6 +484,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAcctEmail(res.admin.email);
       setAuthPassword('');
       setAuthConfirmPassword('');
+      setAuthSetupSecret('');
       showToast('success', 'Akun admin berhasil dibuat dan langsung aktif.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Gagal membuat akun admin.');
@@ -1156,6 +1167,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={authConfirmPassword}
                     onChange={(e) => setAuthConfirmPassword(e.target.value)}
                     placeholder="Ketik ulang kata sandi"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Secret Setup Admin (wajib di produksi Cloudflare)
+                  </label>
+                  <input
+                    type="password"
+                    value={authSetupSecret}
+                    onChange={(e) => setAuthSetupSecret(e.target.value)}
+                    placeholder="Nilai secret ADMIN_SETUP_SECRET dari server"
                     className={INPUT_CLASS}
                   />
                 </div>

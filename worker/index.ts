@@ -86,7 +86,6 @@ import type {
   AdminMemberRecord,
   AdminOverviewStats,
   AdminSettingsResponse,
-  AppHealth,
   AppRuntimeSettings,
   CoinTransaction,
   CoinTransactionType,
@@ -156,6 +155,7 @@ export interface Env extends CloudflareAIEnv, BinderPayEnv {
   WAUTOMATION_API_KEY?: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
+  ADMIN_SETUP_SECRET?: string;
 }
 
 interface PasswordResetRow {
@@ -513,6 +513,7 @@ function jsonResponse(data: unknown, status = 200, extraHeaders?: HeadersInit): 
   const headers = new Headers(extraHeaders);
   headers.set('Content-Type', 'application/json; charset=utf-8');
   headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   return new Response(JSON.stringify(data), { status, headers });
 }
 
@@ -910,16 +911,7 @@ async function handleApiRequest(
 
       // GET /api/health
       if (pathname === '/api/health' && method === 'GET') {
-        const aiMode = getCloudflareAIMode(env);
-        const health: AppHealth = {
-          ok: true,
-          runtime: 'cloudflare-worker',
-          database: 'd1',
-          storage: env.IMAGES_BUCKET ? 'r2' : 'd1-fallback',
-          aiConfigured: aiMode !== 'demo-preview',
-          aiMode,
-        };
-        return jsonResponse(health);
+        return jsonResponse({ ok: true });
       }
 
       // GET /api/coins/packages
@@ -1007,14 +999,10 @@ async function handleApiRequest(
               callbackUrl,
             });
           } catch (err) {
+            console.error('[BinderPay checkout error]', err);
             return jsonResponse(
-              {
-                error:
-                  err instanceof Error
-                    ? err.message
-                    : 'Gagal membuat pesanan pembayaran BinderPay.',
-              },
-              502
+              { error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.' },
+              500
             );
           }
           const isSandboxEnv = (bpEnv.BINDERPAY_ENV || 'sandbox').toLowerCase() !== 'production';
@@ -1507,10 +1495,7 @@ async function handleApiRequest(
         if (!expectedSecret) {
           return jsonResponse({ error: 'Ad postback belum dikonfigurasi.' }, 503);
         }
-        const providedSecret =
-          request.headers.get('x-ad-postback-secret')?.trim() ||
-          url.searchParams.get('secret')?.trim() ||
-          '';
+        const providedSecret = request.headers.get('x-ad-postback-secret')?.trim() || '';
         const enc = new TextEncoder();
         const okSecret =
           providedSecret.length > 0 &&
@@ -1600,6 +1585,34 @@ async function handleApiRequest(
         }
         if (password.length < 6 || password.length > 100) {
           return jsonResponse({ error: 'Password minimal 6 karakter ya biar akunmu aman!' }, 400);
+        }
+
+        const regIp = request.headers.get('cf-connecting-ip') || '';
+        if (regIp) {
+          await env.DB.prepare(
+            `CREATE TABLE IF NOT EXISTS register_attempts (
+              id TEXT PRIMARY KEY,
+              ip TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )`
+          ).run();
+          const regWindowStart = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+          const regCountRow = await env.DB.prepare(
+            'SELECT COUNT(*) AS cnt FROM register_attempts WHERE ip = ? AND created_at >= ?'
+          )
+            .bind(regIp, regWindowStart)
+            .first<{ cnt: number }>();
+          if ((regCountRow?.cnt ?? 0) >= 10) {
+            return jsonResponse(
+              { error: 'Terlalu banyak pendaftaran dari perangkat ini. Coba lagi nanti ya.' },
+              429
+            );
+          }
+          await env.DB.prepare(
+            'INSERT INTO register_attempts (id, ip, created_at) VALUES (?, ?, ?)'
+          )
+            .bind(randomId('rga'), regIp, new Date().toISOString())
+            .run();
         }
 
         const existingWa = await env.DB.prepare(
@@ -1708,6 +1721,28 @@ async function handleApiRequest(
           );
         }
 
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS login_attempts (
+            id TEXT PRIMARY KEY,
+            whatsapp TEXT NOT NULL,
+            ip TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+          )`
+        ).run();
+
+        const loginWindowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+        const attemptCountRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM login_attempts WHERE whatsapp = ? AND created_at >= ?'
+        )
+          .bind(whatsapp, loginWindowStart)
+          .first<{ cnt: number }>();
+        if ((attemptCountRow?.cnt ?? 0) >= 10) {
+          return jsonResponse(
+            { error: 'Terlalu banyak percobaan login. Coba lagi dalam 15 menit ya.' },
+            429
+          );
+        }
+
         const row = await env.DB.prepare(
           `SELECT id, name, whatsapp, password_hash, password_salt, grade_raw, stage, fase, grade_label, smk_major, subjects_json, coins, free_coins, paid_coins, created_at, updated_at
            FROM students WHERE whatsapp = ? LIMIT 1`
@@ -1718,11 +1753,23 @@ async function handleApiRequest(
         const valid =
           row && (await verifyPassword(password, row.password_hash, row.password_salt));
         if (!row || !valid) {
+          await env.DB.prepare(
+            'INSERT INTO login_attempts (id, whatsapp, ip, created_at) VALUES (?, ?, ?, ?)'
+          )
+            .bind(
+              randomId('lga'),
+              whatsapp,
+              request.headers.get('cf-connecting-ip') || '',
+              new Date().toISOString()
+            )
+            .run();
           return jsonResponse(
             { error: 'Nomor WhatsApp atau password belum cocok. Coba cek lagi ya!' },
             401
           );
         }
+
+        await env.DB.prepare('DELETE FROM login_attempts WHERE whatsapp = ?').bind(whatsapp).run();
 
         const token = generateSessionToken();
         const tokenHash = await sha256Hex(token);
@@ -1985,6 +2032,7 @@ async function handleApiRequest(
         );
 
         if (!sendRes.ok && !sendRes.timedOut) {
+          console.error('[Wautomation password reset send error]', sendRes.error);
           // Genuine gateway rejection: remove newly created OTP row so cooldown isn't wasted
           await env.DB.prepare('DELETE FROM password_reset_codes WHERE id = ?')
             .bind(resetId)
@@ -1992,7 +2040,7 @@ async function handleApiRequest(
             .catch(() => {});
           return jsonResponse(
             {
-              error: `Gagal mengirim kode ke WhatsApp (${sendRes.error || 'gangguan gateway'}). Coba lagi sebentar ya.`,
+              error: 'Gagal mengirim kode ke WhatsApp. Coba lagi sebentar ya.',
             },
             502
           );
@@ -2180,6 +2228,33 @@ async function handleApiRequest(
           return jsonResponse({ error: 'Yuk daftar dulu ya.' }, 401);
         }
 
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS solve_attempts (
+            id TEXT PRIMARY KEY,
+            student_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )`
+        ).run();
+
+        const solveWindowStart = new Date(Date.now() - 60 * 1000).toISOString();
+        const solveCountRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM solve_attempts WHERE student_id = ? AND created_at >= ?'
+        )
+          .bind(student.id, solveWindowStart)
+          .first<{ cnt: number }>();
+        if ((solveCountRow?.cnt ?? 0) >= 10) {
+          return jsonResponse(
+            { error: 'Terlalu cepat! Tunggu sebentar sebelum mengirim soal lagi.' },
+            429
+          );
+        }
+
+        await env.DB.prepare(
+          'INSERT INTO solve_attempts (id, student_id, created_at) VALUES (?, ?, ?)'
+        )
+          .bind(randomId('sva'), student.id, new Date().toISOString())
+          .run();
+
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const subject = sanitizeText(body.subject, 80);
         const inputModeRaw = sanitizeText(body.inputMode, 16);
@@ -2275,13 +2350,14 @@ async function handleApiRequest(
                 .run();
             }
           } catch (err) {
+            console.error('[Homework image decode/store error]', err);
             const restored = await refundCoins('Koin dikembalikan (foto soal gagal dibaca)');
             return jsonResponse(
               {
-                error: err instanceof Error ? err.message : 'Gagal memproses gambar.',
+                error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
                 coins: restored,
               },
-              400
+              500
             );
           }
         }
@@ -2376,24 +2452,22 @@ async function handleApiRequest(
             };
             return { ok: true, session: completedSession, coins: remainingCoins };
           } catch (aiErr) {
-            const msg =
-              aiErr instanceof Error
-                ? aiErr.message
-                : 'Waduh, AI lagi agak sibuk nih. Tenang, koin kamu udah dibalikin otomatis!';
+            console.error('[Homework AI solve error]', aiErr);
+            const genericMsg = 'Terjadi kesalahan pada server. Coba lagi sebentar ya.';
             const failTime = new Date().toISOString();
             const marked = await env.DB.prepare(
               `UPDATE homework_sessions
                SET status = 'error', coins_spent = 0, error_message = ?, updated_at = ?
                WHERE id = ? AND student_id = ? AND status = 'processing' AND coins_spent > 0`
             )
-              .bind(msg.slice(0, 300), failTime, sessionId, student.id)
+              .bind(genericMsg, failTime, sessionId, student.id)
               .run();
 
             let restored = remainingCoins;
             if ((marked.meta?.changes ?? 0) > 0) {
               restored = await refundCoins(`Koin balik otomatis (AI lagi sibuk pas bahas ${subject})`);
             }
-            return { ok: false, error: msg, coins: restored };
+            return { ok: false, error: genericMsg, coins: restored };
           }
         };
 
@@ -2408,8 +2482,11 @@ async function handleApiRequest(
           return jsonResponse({ session: inlineResult.session, coins: inlineResult.coins }, 200);
         }
         return jsonResponse(
-          { error: inlineResult.error || 'Gagal mengerjakan soal.', coins: inlineResult.coins },
-          502
+          {
+            error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
+            coins: inlineResult.coins,
+          },
+          500
         );
       }
 
@@ -2420,6 +2497,32 @@ async function handleApiRequest(
         if (!student) {
           return jsonResponse({ error: 'Yuk daftar dulu ya.' }, 401);
         }
+
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS ai_free_attempts (
+            id TEXT PRIMARY KEY,
+            student_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )`
+        ).run();
+        const followUpWindowStart = new Date(Date.now() - 60 * 1000).toISOString();
+        const followUpCountRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM ai_free_attempts WHERE student_id = ? AND created_at >= ?'
+        )
+          .bind(student.id, followUpWindowStart)
+          .first<{ cnt: number }>();
+        if ((followUpCountRow?.cnt ?? 0) >= 15) {
+          return jsonResponse(
+            { error: 'Terlalu cepat! Tunggu sebentar sebelum bertanya lagi ya.' },
+            429
+          );
+        }
+        await env.DB.prepare(
+          'INSERT INTO ai_free_attempts (id, student_id, created_at) VALUES (?, ?, ?)'
+        )
+          .bind(randomId('afa'), student.id, new Date().toISOString())
+          .run();
+
         const sessionId = decodeURIComponent(followUpMatch[1]);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const question = sanitizeText(body.question, 600);
@@ -2472,6 +2575,32 @@ async function handleApiRequest(
         if (!student) {
           return jsonResponse({ error: 'Yuk daftar dulu ya.' }, 401);
         }
+
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS ai_free_attempts (
+            id TEXT PRIMARY KEY,
+            student_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )`
+        ).run();
+        const quizWindowStart = new Date(Date.now() - 60 * 1000).toISOString();
+        const quizCountRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM ai_free_attempts WHERE student_id = ? AND created_at >= ?'
+        )
+          .bind(student.id, quizWindowStart)
+          .first<{ cnt: number }>();
+        if ((quizCountRow?.cnt ?? 0) >= 15) {
+          return jsonResponse(
+            { error: 'Terlalu cepat! Tunggu sebentar sebelum membuat kuis baru ya.' },
+            429
+          );
+        }
+        await env.DB.prepare(
+          'INSERT INTO ai_free_attempts (id, student_id, created_at) VALUES (?, ?, ?)'
+        )
+          .bind(randomId('afa'), student.id, new Date().toISOString())
+          .run();
+
         const sessionId = decodeURIComponent(quizGenMatch[1]);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const forceNew = Boolean(body.forceNew);
@@ -2758,6 +2887,22 @@ async function handleApiRequest(
 
       // POST /api/admin/auth/setup (first-run claim; locks permanently once any admin exists)
       if (pathname === '/api/admin/auth/setup' && method === 'POST') {
+        const setupSecret = typeof env.ADMIN_SETUP_SECRET === 'string' ? env.ADMIN_SETUP_SECRET : '';
+        if (!setupSecret) {
+          return jsonResponse(
+            { error: 'Setup admin belum dikonfigurasi. Set secret ADMIN_SETUP_SECRET dulu.' },
+            503
+          );
+        }
+        const providedSetupSecret = request.headers.get('x-admin-setup-secret') || '';
+        const enc = new TextEncoder();
+        const validSetupSecret =
+          providedSetupSecret.length > 0 &&
+          timingSafeEqualBytes(enc.encode(providedSetupSecret), enc.encode(setupSecret));
+        if (!validSetupSecret) {
+          return jsonResponse({ error: 'Secret setup admin tidak valid.' }, 401);
+        }
+
         const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM admin_accounts').first<{ cnt: number }>();
         if ((countRow?.cnt ?? 0) > 0) {
           return jsonResponse({ error: 'Akun admin sudah terdaftar. Silakan masuk dengan akun yang ada.' }, 409);
@@ -2815,6 +2960,28 @@ async function handleApiRequest(
           return jsonResponse({ error: 'Masukkan email dan kata sandi admin.' }, 400);
         }
 
+        const adminLoginKey = `admin:${email}`;
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS login_attempts (
+            id TEXT PRIMARY KEY,
+            whatsapp TEXT NOT NULL,
+            ip TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+          )`
+        ).run();
+        const adminLoginWindowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+        const adminAttemptRow = await env.DB.prepare(
+          'SELECT COUNT(*) AS cnt FROM login_attempts WHERE whatsapp = ? AND created_at >= ?'
+        )
+          .bind(adminLoginKey, adminLoginWindowStart)
+          .first<{ cnt: number }>();
+        if ((adminAttemptRow?.cnt ?? 0) >= 10) {
+          return jsonResponse(
+            { error: 'Terlalu banyak percobaan login. Coba lagi dalam 15 menit ya.' },
+            429
+          );
+        }
+
         let admin = await env.DB.prepare(
           'SELECT id, email, name, role, password_hash, password_salt, created_at, updated_at, last_login_at FROM admin_accounts WHERE email = ? LIMIT 1'
         )
@@ -2870,8 +3037,22 @@ async function handleApiRequest(
         }
 
         if (!admin || !valid) {
+          await env.DB.prepare(
+            'INSERT INTO login_attempts (id, whatsapp, ip, created_at) VALUES (?, ?, ?, ?)'
+          )
+            .bind(
+              randomId('lga'),
+              adminLoginKey,
+              request.headers.get('cf-connecting-ip') || '',
+              new Date().toISOString()
+            )
+            .run();
           return jsonResponse({ error: 'Email atau kata sandi admin salah.' }, 401);
         }
+
+        await env.DB.prepare('DELETE FROM login_attempts WHERE whatsapp = ?')
+          .bind(adminLoginKey)
+          .run();
 
         const { token, now } = await createAdminSessionD1(env.DB, admin.id);
         return jsonResponse(
@@ -4301,8 +4482,9 @@ async function handleApiRequest(
 
       return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);
     } catch (err) {
+      console.error('[API unhandled error]', err);
       return jsonResponse(
-        { error: err instanceof Error ? err.message : 'Terjadi kesalahan pada server.' },
+        { error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.' },
         500
       );
     }

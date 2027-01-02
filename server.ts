@@ -18,7 +18,6 @@ import {
 import {
   answerFollowUpWithCloudflareAI,
   generateQuizWithCloudflareAI,
-  getCloudflareAIMode,
   solveHomeworkWithCloudflareAI,
   type CloudflareAIEnv,
 } from './src/shared/cloudflareAI.ts';
@@ -90,7 +89,6 @@ import type {
   AdminOverviewStats,
   AdRewardSessionStart,
   AdRewardStatus,
-  AppHealth,
   CoinTransaction,
   FollowUpEntry,
   HomeworkInputMode,
@@ -482,17 +480,27 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+const localLoginAttempts = new Map<string, number[]>();
+const localSolveAttempts = new Map<string, number[]>();
+const localFreeAiAttempts = new Map<string, number[]>();
+
+function countRecentTimestamps(store: Map<string, number[]>, key: string, windowMs: number): number {
+  const cutoff = Date.now() - windowMs;
+  const recent = (store.get(key) ?? []).filter((ts) => ts >= cutoff);
+  if (recent.length > 0) store.set(key, recent);
+  else store.delete(key);
+  return recent.length;
+}
+
+function recordTimestamp(store: Map<string, number[]>, key: string, windowMs: number): void {
+  const cutoff = Date.now() - windowMs;
+  const recent = (store.get(key) ?? []).filter((ts) => ts >= cutoff);
+  recent.push(Date.now());
+  store.set(key, recent);
+}
+
 app.get('/api/health', (_req: Request, res: Response) => {
-  const aiMode = getCloudflareAIMode(getAiEnv());
-  const health: AppHealth = {
-    ok: true,
-    runtime: 'node-preview',
-    database: 'local-sqlite-store',
-    storage: 'local-disk',
-    aiConfigured: aiMode !== 'demo-preview',
-    aiMode,
-  };
-  res.json(health);
+  res.json({ ok: true });
 });
 
 app.get('/api/coins/packages', (_req: Request, res: Response) => {
@@ -630,8 +638,9 @@ app.post('/api/coins/checkout', async (req: Request, res: Response) => {
       paymentMode: 'sandbox-preview',
     });
   } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'Gagal membuat pesanan pembayaran BinderPay.',
+    console.error('[BinderPay checkout error]', err);
+    res.status(500).json({
+      error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
     });
   }
 });
@@ -966,8 +975,7 @@ app.post('/api/ads/postback', (req: Request, res: Response) => {
     res.status(503).json({ error: 'Ad postback belum dikonfigurasi.' });
     return;
   }
-  const providedSecret =
-    req.header('x-ad-postback-secret')?.trim() || String(req.query.secret || '').trim();
+  const providedSecret = req.header('x-ad-postback-secret')?.trim() || '';
   const enc = new TextEncoder();
   const ok =
     providedSecret.length > 0 &&
@@ -1106,7 +1114,8 @@ app.post('/api/student/register', async (req: Request, res: Response) => {
     res.setHeader('Set-Cookie', buildSessionCookie(token, isHttpsReq(req), 'none'));
     res.status(201).json({ student: toPublicStudent(stored), sessionToken: token });
   } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mendaftar.' });
+    console.error('[Student register error]', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.' });
   }
 });
 
@@ -1121,14 +1130,24 @@ app.post('/api/student/login', async (req: Request, res: Response) => {
       return;
     }
 
+    if (countRecentTimestamps(localLoginAttempts, whatsapp, 15 * 60 * 1000) >= 10) {
+      res
+        .status(429)
+        .json({ error: 'Terlalu banyak percobaan login. Coba lagi dalam 15 menit ya.' });
+      return;
+    }
+
     const db = loadDb();
     const student = db.students.find((s) => s.whatsapp === whatsapp);
     const valid =
       student && (await verifyPassword(password, student.passwordHash, student.passwordSalt));
     if (!student || !valid) {
+      recordTimestamp(localLoginAttempts, whatsapp, 15 * 60 * 1000);
       res.status(401).json({ error: 'Nomor WhatsApp atau password belum cocok. Coba cek lagi ya!' });
       return;
     }
+
+    localLoginAttempts.delete(whatsapp);
 
     const token = generateSessionToken();
     student.sessionTokenHash = await sha256Hex(token);
@@ -1138,7 +1157,8 @@ app.post('/api/student/login', async (req: Request, res: Response) => {
     res.setHeader('Set-Cookie', buildSessionCookie(token, isHttpsReq(req), 'none'));
     res.json({ student: toPublicStudent(student), sessionToken: token });
   } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal masuk.' });
+    console.error('[Student login error]', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.' });
   }
 });
 
@@ -1332,7 +1352,7 @@ app.post('/api/student/password-reset/request', async (req: Request, res: Respon
       latestDb.passwordResetCodes = latestDb.passwordResetCodes.filter((r) => r.id !== resetId);
       saveDb(latestDb);
       res.status(502).json({
-        error: `Gagal mengirim kode ke WhatsApp (${sendRes.error || 'gangguan gateway'}). Coba lagi sebentar ya.`,
+        error: 'Gagal mengirim kode ke WhatsApp. Coba lagi sebentar ya.',
       });
       return;
     }
@@ -1344,8 +1364,9 @@ app.post('/api/student/password-reset/request', async (req: Request, res: Respon
       cooldownSeconds: Math.round(PASSWORD_RESET_COOLDOWN_MS / 1000),
     });
   } catch (err) {
+    console.error('[Password reset request error]', err);
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Gagal mengirim kode reset kata sandi.',
+      error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
     });
   }
 });
@@ -1419,8 +1440,9 @@ app.post('/api/student/password-reset/confirm', async (req: Request, res: Respon
 
     res.json({ ok: true });
   } catch (err) {
+    console.error('[Password reset confirm error]', err);
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Gagal memperbarui kata sandi.',
+      error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
     });
   }
 });
@@ -1470,6 +1492,12 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
     return;
   }
 
+  if (countRecentTimestamps(localSolveAttempts, student.id, 60 * 1000) >= 10) {
+    res.status(429).json({ error: 'Terlalu cepat! Tunggu sebentar sebelum mengirim soal lagi.' });
+    return;
+  }
+  recordTimestamp(localSolveAttempts, student.id, 60 * 1000);
+
   const body = (req.body ?? {}) as Record<string, unknown>;
   const subject = sanitizeText(body.subject, 80);
   const inputModeRaw = sanitizeText(body.inputMode, 16);
@@ -1515,8 +1543,9 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
       ensureStorageDirs();
       fs.writeFileSync(targetPath, decoded.bytes);
     } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Gagal memproses gambar.',
+      console.error('[Homework image decode/store error]', err);
+      res.status(500).json({
+        error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
       });
       return;
     }
@@ -1617,13 +1646,10 @@ app.post('/api/homework/solve', async (req: Request, res: Response) => {
         });
       }
 
-      const msg =
-        aiErr instanceof Error
-          ? aiErr.message
-          : 'Waduh, AI lagi agak sibuk nih. Tenang, koin kamu udah dibalikin otomatis!';
+      console.error('[Homework AI solve error]', aiErr);
       target.status = 'error';
       target.coinsSpent = 0;
-      target.errorMessage = msg.slice(0, 300);
+      target.errorMessage = 'Terjadi kesalahan pada server. Coba lagi sebentar ya.';
       target.updatedAt = refundTime;
       saveDb(latestDb);
     }
@@ -1637,6 +1663,12 @@ app.post('/api/homework/:id/followup', async (req: Request, res: Response) => {
     res.status(401).json({ error: 'Yuk daftar dulu ya.' });
     return;
   }
+
+  if (countRecentTimestamps(localFreeAiAttempts, student.id, 60 * 1000) >= 15) {
+    res.status(429).json({ error: 'Terlalu cepat! Tunggu sebentar sebelum bertanya lagi ya.' });
+    return;
+  }
+  recordTimestamp(localFreeAiAttempts, student.id, 60 * 1000);
 
   const sessionId = String(req.params.id || '');
   const session = db.homework.find((h) => h.id === sessionId && h.studentId === student.id);
@@ -1673,8 +1705,9 @@ app.post('/api/homework/:id/followup', async (req: Request, res: Response) => {
 
     res.json({ entry, followUps: session.followUps, isDemo: reply.isDemo });
   } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'Gagal mengirim pertanyaan lanjutan.',
+    console.error('[Homework followup error]', err);
+    res.status(500).json({
+      error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
     });
   }
 });
@@ -1687,6 +1720,12 @@ app.post('/api/homework/:id/quiz/generate', async (req: Request, res: Response) 
     res.status(401).json({ error: 'Yuk daftar dulu ya.' });
     return;
   }
+
+  if (countRecentTimestamps(localFreeAiAttempts, student.id, 60 * 1000) >= 15) {
+    res.status(429).json({ error: 'Terlalu cepat! Tunggu sebentar sebelum membuat kuis baru ya.' });
+    return;
+  }
+  recordTimestamp(localFreeAiAttempts, student.id, 60 * 1000);
 
   const sessionId = String(req.params.id || '');
   const session = db.homework.find((h) => h.id === sessionId && h.studentId === student.id);
@@ -1737,11 +1776,9 @@ app.post('/api/homework/:id/quiz/generate', async (req: Request, res: Response) 
 
     res.json({ quiz: nextQuiz, session });
   } catch (err) {
-    res.status(502).json({
-      error:
-        err instanceof Error
-          ? err.message
-          : 'Gagal menyiapkan kuis 10 soal. Coba ulang sebentar lagi ya!',
+    console.error('[Homework quiz generate error]', err);
+    res.status(500).json({
+      error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
     });
   }
 });
@@ -2013,6 +2050,19 @@ app.get('/api/admin/auth/status', async (req: Request, res: Response) => {
 });
 
 app.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
+  const setupSecret = typeof process.env.ADMIN_SETUP_SECRET === 'string' ? process.env.ADMIN_SETUP_SECRET : '';
+  if (setupSecret) {
+    const providedSetupSecret = req.header('x-admin-setup-secret') || '';
+    const enc = new TextEncoder();
+    const ok =
+      providedSetupSecret.length > 0 &&
+      timingSafeEqualBytes(enc.encode(providedSetupSecret), enc.encode(setupSecret));
+    if (!ok) {
+      res.status(401).json({ error: 'Secret setup admin tidak valid.' });
+      return;
+    }
+  }
+
   const db = loadDb();
   if (process.env.ADMIN_PASSWORD?.trim() || db.adminAccounts.length > 0 || db.adminAccount) {
     res.status(409).json({ error: 'Akun admin sudah terdaftar. Silakan masuk dengan akun admin.' });
@@ -2069,12 +2119,21 @@ app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
     return;
   }
 
+  const adminLoginKey = `admin:${email}`;
+  if (countRecentTimestamps(localLoginAttempts, adminLoginKey, 15 * 60 * 1000) >= 10) {
+    res
+      .status(429)
+      .json({ error: 'Terlalu banyak percobaan login. Coba lagi dalam 15 menit ya.' });
+    return;
+  }
+
   const envPass = process.env.ADMIN_PASSWORD?.trim();
   const envEmail = (process.env.ADMIN_EMAIL?.trim() || 'admin@gurules.id').toLowerCase();
   if (envPass) {
     const enc = new TextEncoder();
     const passOk = timingSafeEqualBytes(enc.encode(password), enc.encode(envPass));
     if (passOk && email === envEmail) {
+      localLoginAttempts.delete(adminLoginKey);
       const now = new Date().toISOString();
       const pub: AdminAccountPublic = {
         id: 'adm_env',
@@ -2096,6 +2155,7 @@ app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
   if (matchedAdmin) {
     const valid = await verifyPassword(password, matchedAdmin.passwordHash, matchedAdmin.passwordSalt);
     if (valid) {
+      localLoginAttempts.delete(adminLoginKey);
       const now = new Date().toISOString();
       matchedAdmin.lastLoginAt = now;
       matchedAdmin.updatedAt = now;
@@ -2115,6 +2175,7 @@ app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
     }
   }
 
+  recordTimestamp(localLoginAttempts, adminLoginKey, 15 * 60 * 1000);
   res.status(401).json({ error: 'Email atau kata sandi admin salah.' });
 });
 
@@ -2834,8 +2895,9 @@ app.post('/api/admin/invoices/:id/sync', async (req: Request, res: Response) => 
     const updated = buildAdminInvoiceRecords(db).find((o) => o.id === orderId);
     res.json({ order: updated, invoice: updated, remoteStatus, credited });
   } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'Gagal mengecek status ke BinderPay.',
+    console.error('[BinderPay status check error]', err);
+    res.status(500).json({
+      error: 'Terjadi kesalahan pada server. Coba lagi sebentar ya.',
     });
   }
 });
