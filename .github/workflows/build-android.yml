@@ -1,0 +1,152 @@
+name: Build Android APK & Play Store AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android Version Code (integer, increment on every Play Store upload)'
+        required: true
+        default: '1'
+        type: string
+      version_name:
+        description: 'Android Version Name (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+        type: string
+      api_base_url:
+        description: 'Production API Base URL'
+        required: true
+        default: 'https://gurules.web.id'
+        type: string
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    name: Build Guru Les Android (.apk & .aab)
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate version inputs
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          if ! [[ "$INPUT_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "version_code must be a positive integer (e.g. 1, 2, 3)."
+            exit 1
+          fi
+          if ! [[ "$INPUT_VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "version_name must look like 1.0.0."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle for mobile
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url }}
+        run: npm run build
+
+      - name: Generate & configure Capacitor Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          node scripts/configure-android.mjs
+
+      - name: Generate Android launcher icons & splash screen
+        run: |
+          mkdir -p assets
+          cp public/pwa-512x512.png assets/icon-only.png
+          cp public/pwa-512x512.png assets/icon-foreground.png
+          cp public/pwa-512x512.png assets/splash.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#FFF7ED' --splashBackgroundColor '#FFF7ED'
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build testable Debug APK
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug \
+            -PappVersionCode="$INPUT_VERSION_CODE" \
+            -PappVersionName="$INPUT_VERSION_NAME"
+          mkdir -p ../release-artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk "../release-artifacts/GuruLes-v${INPUT_VERSION_NAME}-debug.apk"
+
+      - name: Upload testable Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gurules-v${{ inputs.version_name }}-test-apk
+          path: release-artifacts/GuruLes-v${{ inputs.version_name }}-debug.apk
+          retention-days: 30
+
+      - name: Check Play Store signing secrets
+        id: signing
+        env:
+          HAS_KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KS" = "true" ] && [ "$HAS_KS_PASS" = "true" ] && [ "$HAS_ALIAS" = "true" ] && [ "$HAS_KEY_PASS" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Play Store signing secrets are not set yet. Skipping signed .aab/.apk release build."
+          fi
+
+      - name: Build signed Play Store AAB & Release APK
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/gurules-upload-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          export ANDROID_KEYSTORE_PATH="$KEYSTORE_FILE"
+          cd android
+          ./gradlew bundleRelease assembleRelease \
+            -PappVersionCode="$INPUT_VERSION_CODE" \
+            -PappVersionName="$INPUT_VERSION_NAME"
+          cd ..
+          mkdir -p release-artifacts/signed
+          cp android/app/build/outputs/bundle/release/app-release.aab "release-artifacts/signed/GuruLes-v${INPUT_VERSION_NAME}-playstore.aab"
+          cp android/app/build/outputs/apk/release/app-release.apk "release-artifacts/signed/GuruLes-v${INPUT_VERSION_NAME}-release.apk"
+
+      - name: Remove temporary keystore file
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/gurules-upload-keystore.jks"
+
+      - name: Upload signed Play Store AAB & Release APK
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gurules-v${{ inputs.version_name }}-playstore-release
+          path: release-artifacts/signed/*
+          retention-days: 30

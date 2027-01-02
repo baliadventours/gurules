@@ -18,7 +18,8 @@
     "mobile:build": "VITE_API_BASE_URL=https://gurules.web.id npm run build",
     "mobile:sync": "npm run mobile:build && npx cap sync",
     "mobile:ios": "npm run mobile:sync && npx cap open ios",
-    "mobile:android": "npm run mobile:sync && npx cap open android"
+    "mobile:android": "npm run mobile:sync && npx cap open android",
+    "mobile:android:configure": "node scripts/configure-android.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.1",
