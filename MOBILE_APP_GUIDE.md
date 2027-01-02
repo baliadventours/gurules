@@ -4,34 +4,6 @@ Proyek **Guru Les** (`id.web.gurules.app`) sudah dilengkapi fondasi **Capacitor*
 
 ---
 
-## Cara Termudah (Tanpa Install Android Studio): Build `.apk` & `.aab` di Cloud via GitHub Actions
-
-> **Catatan Penting Google Play Store:** Untuk upload aplikasi baru ke Google Play Console, Google **wajib memakai format `.aab` (Android App Bundle)**, bukan `.apk`. File `.apk` digunakan untuk instal & tes langsung di HP Android. Workflow di repo ini otomatis membuat **keduanya sekaligus**!
-
-### A. Tes `.apk` di HP Android Sekarang (Tanpa Keystore)
-1. Push / Sync proyek ini ke repository GitHub kamu.
-2. Buka tab **Actions** di GitHub → pilih workflow **Build Android APK & Play Store AAB** → klik **Run workflow**.
-3. Setelah selesai (~4–6 menit), unduh artifact **`gurules-v1.0.0-test-apk`** — di dalamnya ada file **`GuruLes-v1.0.0-debug.apk`** siap dipasang di HP Android.
-
-### B. Build Signed `.aab` & `.apk` Siap Upload ke Google Play Store
-1. Buat upload keystore sekali saja di komputer (atau Cloud Shell):
-   ```bash
-   keytool -genkey -v -keystore gurules-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias gurules
-   base64 -i gurules-upload.jks | tr -d '\n'
-   ```
-   *(Simpan file `gurules-upload.jks` dan password-nya di tempat sangat aman — hilang = tidak bisa update aplikasi di Play Store.)*
-2. Di GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**, tambahkan 4 secret ini:
-   - `ANDROID_KEYSTORE_BASE64`: hasil output `base64` di atas
-   - `ANDROID_KEYSTORE_PASSWORD`: password keystore
-   - `ANDROID_KEY_ALIAS`: `gurules`
-   - `ANDROID_KEY_PASSWORD`: password key alias
-3. Jalankan ulang **Actions → Build Android APK & Play Store AAB → Run workflow**.
-4. Unduh artifact **`gurules-v1.0.0-playstore-release`** yang berisi:
-   - **`GuruLes-v1.0.0-playstore.aab`** → unggah langsung ke **Google Play Console**!
-   - **`GuruLes-v1.0.0-release.apk`** → APK rilis bertanda tangan untuk uji coba.
-
----
-
 ## 1. Deploy Backend Terbaru ke Cloudflare Dulu
 
 Sebelum menjalankan aplikasi di iPhone/Android, pastikan perubahan CORS mobile dan halaman legal sudah aktif di `https://gurules.web.id`:
