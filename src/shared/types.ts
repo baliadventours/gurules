@@ -138,6 +138,35 @@ export interface FollowUpEntry {
   createdAt: string;
 }
 
+export type QuizLetter = 'A' | 'B' | 'C' | 'D';
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctLetter: QuizLetter;
+  explanation: string;
+}
+
+export interface QuizAttemptSummary {
+  score: number;
+  total: number;
+  wrongIndexes: number[];
+  completedAt: string;
+  bonusCoinsAwarded: number;
+}
+
+export interface HomeworkQuizState {
+  questions: QuizQuestion[];
+  bestScore: number;
+  totalQuestions: number;
+  attemptsCount: number;
+  bonusClaimed: boolean;
+  lastAttempt?: QuizAttemptSummary | null;
+  generatedAt: string;
+  isDemo?: boolean;
+}
+
 export interface HomeworkSession {
   id: string;
   studentId: string;
@@ -150,6 +179,7 @@ export interface HomeworkSession {
   status: 'processing' | 'done' | 'error';
   answer?: HomeworkAnswer | null;
   followUps: FollowUpEntry[];
+  quiz?: HomeworkQuizState | null;
   modelUsed?: string | null;
   coinsSpent: number;
   isDemo: boolean;

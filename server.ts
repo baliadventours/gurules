@@ -17,6 +17,7 @@ import {
 } from './src/shared/binderpay.ts';
 import {
   answerFollowUpWithCloudflareAI,
+  generateQuizWithCloudflareAI,
   getCloudflareAIMode,
   solveHomeworkWithCloudflareAI,
   type CloudflareAIEnv,
@@ -93,10 +94,13 @@ import type {
   CoinTransaction,
   FollowUpEntry,
   HomeworkInputMode,
+  HomeworkQuizState,
   HomeworkSession,
   PaymentMethodId,
   PaymentOrder,
   PaymentOrderStatus,
+  QuizAttemptSummary,
+  QuizLetter,
   StudentProfile,
 } from './src/shared/types.ts';
 
@@ -1673,6 +1677,173 @@ app.post('/api/homework/:id/followup', async (req: Request, res: Response) => {
       error: err instanceof Error ? err.message : 'Gagal mengirim pertanyaan lanjutan.',
     });
   }
+});
+
+// POST /api/homework/:id/quiz/generate (free!)
+app.post('/api/homework/:id/quiz/generate', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const student = await getAuthenticatedStudent(req, db);
+  if (!student) {
+    res.status(401).json({ error: 'Yuk daftar dulu ya.' });
+    return;
+  }
+
+  const sessionId = String(req.params.id || '');
+  const session = db.homework.find((h) => h.id === sessionId && h.studentId === student.id);
+  if (!session) {
+    res.status(404).json({ error: 'Sesi PR nggak ketemu.' });
+    return;
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const forceNew = Boolean(body.forceNew);
+
+  if (
+    !forceNew &&
+    session.quiz &&
+    Array.isArray(session.quiz.questions) &&
+    session.quiz.questions.length >= 10
+  ) {
+    res.json({ quiz: session.quiz, session });
+    return;
+  }
+
+  try {
+    const generated = await generateQuizWithCloudflareAI(getAiEnv(), {
+      student: toPublicStudent(student),
+      subject: session.subject,
+      detectedQuestion: session.answer?.detectedQuestion || session.questionText || session.subject,
+      shortAnswer: session.answer?.shortAnswer || '',
+      formulas: session.answer?.formulas || [],
+      tutorTip: session.answer?.tutorTip || '',
+    });
+
+    const now = new Date().toISOString();
+    const prev = session.quiz;
+    const nextQuiz: HomeworkQuizState = {
+      questions: generated.questions,
+      bestScore: prev?.bestScore ?? 0,
+      totalQuestions: generated.questions.length,
+      attemptsCount: prev?.attemptsCount ?? 0,
+      bonusClaimed: prev?.bonusClaimed ?? false,
+      lastAttempt: prev?.lastAttempt ?? null,
+      generatedAt: now,
+      isDemo: generated.isDemo,
+    };
+
+    session.quiz = nextQuiz;
+    session.updatedAt = now;
+    saveDb(db);
+
+    res.json({ quiz: nextQuiz, session });
+  } catch (err) {
+    res.status(502).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyiapkan kuis 10 soal. Coba ulang sebentar lagi ya!',
+    });
+  }
+});
+
+// POST /api/homework/:id/quiz/complete (authoritative scoring + +1 bonus coin once per PR if >= 8/10)
+app.post('/api/homework/:id/quiz/complete', async (req: Request, res: Response) => {
+  const db = loadDb();
+  const student = await getAuthenticatedStudent(req, db);
+  if (!student) {
+    res.status(401).json({ error: 'Yuk daftar dulu ya.' });
+    return;
+  }
+
+  const sessionId = String(req.params.id || '');
+  const session = db.homework.find((h) => h.id === sessionId && h.studentId === student.id);
+  if (!session || !session.quiz || session.quiz.questions.length === 0) {
+    res.status(404).json({ error: 'Kuis belum siap. Mulai kuis dulu ya!' });
+    return;
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const isRetryWrongOnly = Boolean(body.isRetryWrongOnly);
+  const rawAnswers = Array.isArray(body.answers) ? body.answers : [];
+  const answerMap = new Map<string, QuizLetter>();
+  for (const raw of rawAnswers) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const qId = String(item.questionId ?? '').trim();
+    const letter = String(item.selectedLetter ?? '').trim().toUpperCase();
+    if (qId && (letter === 'A' || letter === 'B' || letter === 'C' || letter === 'D')) {
+      answerMap.set(qId, letter);
+    }
+  }
+
+  const quiz = session.quiz;
+  const evalQuestions = isRetryWrongOnly
+    ? quiz.questions.filter((q) => answerMap.has(q.id))
+    : quiz.questions;
+  const total = evalQuestions.length || quiz.questions.length;
+  let score = 0;
+  const wrongIndexes: number[] = [];
+
+  evalQuestions.forEach((q, idx) => {
+    const picked = answerMap.get(q.id);
+    if (picked === q.correctLetter) {
+      score += 1;
+    } else {
+      wrongIndexes.push(idx);
+    }
+  });
+
+  const now = new Date().toISOString();
+  let bonusCoinsAwarded = 0;
+
+  if (!isRetryWrongOnly && total >= 10 && score >= 8 && !quiz.bonusClaimed) {
+    bonusCoinsAwarded = 1;
+    student.coins += bonusCoinsAwarded;
+    student.freeCoins = (student.freeCoins ?? 0) + bonusCoinsAwarded;
+    student.updatedAt = now;
+    quiz.bonusClaimed = true;
+    db.coinTransactions.push({
+      id: randomId('tx'),
+      studentId: student.id,
+      type: 'welcome_bonus',
+      amount: bonusCoinsAwarded,
+      balanceAfter: student.coins,
+      description: `Bonus Kuis 10 Soal (${session.subject} · Skor ${score}/${total})`,
+      packageId: null,
+      paymentMethod: null,
+      priceIdr: null,
+      isSandbox: false,
+      createdAt: now,
+    });
+  }
+
+  const summary: QuizAttemptSummary = {
+    score,
+    total,
+    wrongIndexes,
+    completedAt: now,
+    bonusCoinsAwarded,
+  };
+
+  if (!isRetryWrongOnly) {
+    quiz.attemptsCount = (quiz.attemptsCount ?? 0) + 1;
+    quiz.bestScore = Math.max(quiz.bestScore ?? 0, score);
+    quiz.totalQuestions = total;
+    quiz.lastAttempt = summary;
+  }
+
+  session.quiz = quiz;
+  session.updatedAt = now;
+  saveDb(db);
+
+  res.json({
+    summary,
+    quiz,
+    coins: student.coins,
+    freeCoins: student.freeCoins,
+    paidCoins: student.paidCoins,
+    bonusCoinsAwarded,
+  });
 });
 
 app.get('/api/homework/:id', async (req: Request, res: Response) => {

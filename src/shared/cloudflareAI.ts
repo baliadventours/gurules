@@ -1,6 +1,12 @@
-import { parseRawAnswerToHomeworkAnswer } from './cleanAnswer.ts';
+import { extractJsonObject, parseRawAnswerToHomeworkAnswer } from './cleanAnswer.ts';
 import { formatReadableMath } from './formatMath.ts';
-import type { FollowUpEntry, HomeworkAnswer, StudentProfile } from './types.ts';
+import type {
+  FollowUpEntry,
+  HomeworkAnswer,
+  QuizLetter,
+  QuizQuestion,
+  StudentProfile,
+} from './types.ts';
 
 export interface CloudflareAIEnv {
   /** Native Cloudflare Workers AI binding (`"ai": { "binding": "AI" }` in wrangler.jsonc) */
@@ -579,4 +585,343 @@ export async function answerFollowUpWithCloudflareAI(
     modelUsed,
     isDemo: false,
   };
+}
+
+const QUIZ_LETTERS: QuizLetter[] = ['A', 'B', 'C', 'D'];
+
+function stripOptionPrefix(opt: string): string {
+  return formatReadableMath(opt)
+    .replace(/^[A-Da-d][\.\)\s:]+\s*/, '')
+    .trim();
+}
+
+function shuffleQuizOptions(
+  rawOptions: string[],
+  correctIdx: number
+): { options: string[]; correctLetter: QuizLetter } {
+  const indexed = rawOptions.slice(0, 4).map((text, idx) => ({
+    text: stripOptionPrefix(text),
+    isCorrect: idx === correctIdx,
+  }));
+
+  // Fisher-Yates shuffle so the correct answer is evenly distributed across A/B/C/D
+  for (let i = indexed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = indexed[i];
+    indexed[i] = indexed[j];
+    indexed[j] = tmp;
+  }
+
+  let newCorrectIdx = indexed.findIndex((x) => x.isCorrect);
+  if (newCorrectIdx < 0) newCorrectIdx = 0;
+
+  return {
+    options: indexed.map((item, idx) => `${QUIZ_LETTERS[idx]}. ${item.text}`),
+    correctLetter: QUIZ_LETTERS[newCorrectIdx],
+  };
+}
+
+function normalizeQuizItems(rawText: string, desiredCount: number): QuizQuestion[] {
+  const parsed = extractJsonObject(rawText);
+  const rawList = parsed && Array.isArray(parsed.questions) ? parsed.questions : [];
+  const results: QuizQuestion[] = [];
+
+  for (let i = 0; i < rawList.length && results.length < desiredCount; i++) {
+    const item = rawList[i] as Record<string, unknown> | null;
+    if (!item || typeof item !== 'object') continue;
+    const qText = formatReadableMath(String(item.question ?? '').trim());
+    const rawOpts = Array.isArray(item.options)
+      ? item.options.map((o) => String(o ?? '').trim()).filter(Boolean)
+      : [];
+    if (!qText || rawOpts.length < 4) continue;
+
+    const correctRaw = String(item.correctAnswer ?? item.correctLetter ?? '').trim();
+    const letterMatch = correctRaw.match(/^([A-Da-d])(?:[\.\)\s:]|$)/);
+    let correctIdx = 0;
+    if (letterMatch) {
+      correctIdx = QUIZ_LETTERS.indexOf(letterMatch[1].toUpperCase() as QuizLetter);
+    } else {
+      const strippedCorrect = stripOptionPrefix(correctRaw).toLowerCase();
+      const foundIdx = rawOpts
+        .slice(0, 4)
+        .findIndex((opt) => stripOptionPrefix(opt).toLowerCase() === strippedCorrect);
+      correctIdx = foundIdx >= 0 ? foundIdx : 0;
+    }
+    if (correctIdx < 0 || correctIdx > 3) correctIdx = 0;
+
+    const { options, correctLetter } = shuffleQuizOptions(rawOpts, correctIdx);
+    const explanation =
+      formatReadableMath(String(item.explanation ?? '').trim()) ||
+      `Jawaban yang paling tepat adalah ${correctLetter}.`;
+
+    results.push({
+      id: `q_${Date.now().toString(36)}_${results.length + 1}`,
+      question: qText,
+      options,
+      correctLetter,
+      explanation,
+    });
+  }
+
+  return results;
+}
+
+function buildDemoQuizQuestions(subject: string, detectedQuestion: string): QuizQuestion[] {
+  const lower = subject.toLowerCase();
+  const makeItem = (
+    idx: number,
+    question: string,
+    opts: [string, string, string, string],
+    correctIdx: number,
+    explanation: string
+  ): QuizQuestion => {
+    const { options, correctLetter } = shuffleQuizOptions(opts, correctIdx);
+    return {
+      id: `demo_q_${Date.now().toString(36)}_${idx}`,
+      question,
+      options,
+      correctLetter,
+      explanation,
+    };
+  };
+
+  if (lower.includes('inggris')) {
+    return [
+      makeItem(
+        1,
+        'Bima plays the guitar very _____. Everyone loves listening to him.',
+        ['nicely', 'nice', 'slow', 'loud'],
+        0,
+        'Kata "plays" adalah kata kerja (verb), jadi butuh adverb berakhiran -ly yaitu "nicely".'
+      ),
+      makeItem(
+        2,
+        'Rina speaks English _____ during the school presentation.',
+        ['fluently', 'fluent', 'quick', 'calm'],
+        0,
+        'Untuk menjelaskan cara berbicara ("speaks"), pakai adverb "fluently".'
+      ),
+      makeItem(
+        3,
+        'The cat slept _____ on the warm sofa all afternoon.',
+        ['peacefully', 'peaceful', 'quiet', 'soft'],
+        0,
+        'Kata kerja "slept" diterangkan oleh adverb "peacefully" (dengan tenang).'
+      ),
+      makeItem(
+        4,
+        'What a _____ morning! The sky is so clear today.',
+        ['beautiful', 'beautifully', 'nicely', 'slowly'],
+        0,
+        'Di sini menjelaskan benda ("morning"), jadi pakai adjective tanpa -ly: "beautiful".'
+      ),
+      makeItem(
+        5,
+        'Please drive _____ because the road is wet after the rain.',
+        ['carefully', 'careful', 'fastly', 'good'],
+        0,
+        '"Drive" adalah kata kerja aksi, jadi pasangannya adverb "carefully" (hati-hati).'
+      ),
+      makeItem(
+        6,
+        'My brother runs very _____ to catch the morning bus.',
+        ['fast', 'fastly', 'quick', 'speed'],
+        0,
+        'Khusus "fast", bentuk adjective dan adverb-nya sama (tidak ada kata "fastly").'
+      ),
+      makeItem(
+        7,
+        'She wrote the answer _____ so the teacher could read it easily.',
+        ['neatly', 'neat', 'tidy', 'clean'],
+        0,
+        'Menjelaskan cara menulis ("wrote"), gunakan adverb "neatly" (dengan rapi).'
+      ),
+      makeItem(
+        8,
+        'They cheered _____ when their team won the match.',
+        ['loudly', 'loud', 'happy', 'exciting'],
+        0,
+        'Kata kerja "cheered" butuh kata keterangan "loudly" (dengan keras/meriah).'
+      ),
+      makeItem(
+        9,
+        'Toby is a _____ student who always finishes his homework on time.',
+        ['diligent', 'diligently', 'hardly', 'quickly'],
+        0,
+        'Menerangkan orang/benda ("student"), jadi pakai adjective "diligent" (rajin).'
+      ),
+      makeItem(
+        10,
+        'The baby smiled _____ when her mother sang a lullaby.',
+        ['sweetly', 'sweet', 'cute', 'gentle'],
+        0,
+        'Menerangkan aksi tersenyum ("smiled"), gunakan adverb "sweetly" (dengan manis).'
+      ),
+    ];
+  }
+
+  // Dynamic math-friendly randomized numbers so replays feel genuinely fresh!
+  const pick = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
+  const items: QuizQuestion[] = [];
+
+  for (let i = 1; i <= 10; i++) {
+    if (lower.includes('matematika') || lower.includes('fisika') || lower.includes('kimia')) {
+      const a = pick(4, 15);
+      const b = pick(3, 12);
+      const mode = i % 3;
+      if (mode === 1) {
+        const ans = a * b;
+        items.push(
+          makeItem(
+            i,
+            `Sebuah persegi panjang punya panjang ${a} cm dan lebar ${b} cm. Luasnya adalah...`,
+            [`${ans} cm²`, `${2 * (a + b)} cm²`, `${ans + a} cm²`, `${Math.max(1, ans - b)} cm²`],
+            0,
+            `Rumus praktis: Luas = p × l = ${a} × ${b} = ${ans} cm².`
+          )
+        );
+      } else if (mode === 2) {
+        const ans = 2 * (a + b);
+        items.push(
+          makeItem(
+            i,
+            `Hitung keliling persegi panjang dengan panjang ${a} cm dan lebar ${b} cm!`,
+            [`${ans} cm`, `${a + b} cm`, `${a * b} cm`, `${ans + 4} cm`],
+            0,
+            `Rumus praktis: K = 2 × (p + l) = 2 × (${a} + ${b}) = 2 × ${a + b} = ${ans} cm.`
+          )
+        );
+      } else {
+        const x = pick(2, 9);
+        const c = a * x + b;
+        items.push(
+          makeItem(
+            i,
+            `Jika ${a}x + ${b} = ${c}, maka nilai x adalah...`,
+            [`${x}`, `${x + 1}`, `${Math.max(1, x - 1)}`, `${x + 2}`],
+            0,
+            `Pindah ruas: ${a}x = ${c} - ${b} = ${c - b}, jadi x = ${c - b} ÷ ${a} = ${x}.`
+          )
+        );
+      }
+    } else {
+      const shortRef = detectedQuestion.trim().slice(0, 60) || subject;
+      items.push(
+        makeItem(
+          i,
+          `Latihan #${i} (${subject}): Saat menjawab soal serupa "${shortRef}${detectedQuestion.length > 60 ? '...' : ''}", langkah pertama yang paling tepat adalah...`,
+          [
+            'Menandai kata kunci utama pada soal',
+            'Langsung memilih opsi terpanjang',
+            'Melewatkan kalimat terakhir soal',
+            'Menebak tanpa membaca pilihan lain',
+          ],
+          0,
+          'Selalu mulai dari kata kunci di soal supaya tahu konteks pasti yang ditanyakan sebelum membandingkan pilihan A–D.'
+        )
+      );
+    }
+  }
+
+  return items;
+}
+
+export async function generateQuizWithCloudflareAI(
+  env: CloudflareAIEnv,
+  params: {
+    student: StudentProfile;
+    subject: string;
+    detectedQuestion: string;
+    shortAnswer: string;
+    formulas: string[];
+    tutorTip: string;
+  }
+): Promise<{ questions: QuizQuestion[]; modelUsed: string; isDemo: boolean }> {
+  const mode = getCloudflareAIMode(env);
+  const textModel = env.CLOUDFLARE_TEXT_MODEL?.trim() || DEFAULT_TEXT_MODEL;
+
+  if (mode === 'demo-preview') {
+    return {
+      questions: buildDemoQuizQuestions(params.subject, params.detectedQuestion),
+      modelUsed: 'demo-preview',
+      isDemo: true,
+    };
+  }
+
+  const ruleContext = params.formulas.length > 0 ? params.formulas.join(' | ') : params.tutorTip;
+
+  const systemPrompt = [
+    `Kamu adalah pembuat kuis latihan sekolah Indonesia yang seru, teliti, dan akrab buat ${params.student.name} (${params.student.gradeLabel}, ${params.student.fase}, Kurikulum Merdeka) mapel ${params.subject}.`,
+    `Buat TEPAT 10 soal pilihan ganda (A, B, C, D) yang BARU, BERAGAM, dan MIRIP konsep/tingkat kesulitannya dengan soal contoh siswa.`,
+    `ATURAN KETAT:`,
+    `- Setiap soal WAJIB punya tepat 4 pilihan jawaban singkat dan jelas (tanpa huruf ganda aneh).`,
+    `- "correctLetter" WAJIB salah satu dari: "A", "B", "C", atau "D" dan harus 100% BENAR sesuai hitungan/grammar/fakta.`,
+    `- Hitung atau cek grammar tiap soal secara teliti sebelum menulis jawabannya!`,
+    `- "explanation" berisi 1-2 kalimat santai, jelas, dan praktis (sertakan rumus singkat / aturan grammar / kata kunci).`,
+    `- Gunakan simbol Unicode rapi (×, ÷, ², ³, √, →). DILARANG pakai LaTeX $$.`,
+    `- Kembalikan HANYA 1 objek JSON valid tanpa markdown \`\`\`:`,
+    `{ "questions": [ { "question": "...", "options": ["...", "...", "...", "..."], "correctLetter": "A", "explanation": "..." } ] }`,
+  ].join('\n');
+
+  const userPrompt = [
+    `Soal contoh (${params.subject}): "${params.detectedQuestion}"`,
+    params.shortAnswer ? `Jawaban contoh: "${params.shortAnswer}"` : '',
+    ruleContext ? `Pola/rumus/trik terkait: "${ruleContext}"` : '',
+    `Buat 10 soal pilihan ganda acak yang menguji konsep yang sama (jangan menyalin ulang soal contoh persis!).`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const { text: rawText, modelUsed } = await runCloudflareChat(
+    env,
+    textModel,
+    [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    {
+      isVision: false,
+      maxTokens: 2800,
+      temperature: 0.65,
+    }
+  );
+
+  let questions = normalizeQuizItems(rawText, 10);
+
+  // If the model returned fewer than 10 valid questions, do 1 quick top-up call
+  if (questions.length < 10) {
+    const missing = 10 - questions.length;
+    try {
+      const { text: extraRaw } = await runCloudflareChat(
+        env,
+        textModel,
+        [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: `${userPrompt}\nBuat ${missing} soal tambahan yang berbeda dari sebelumnya.`,
+          },
+        ],
+        {
+          isVision: false,
+          maxTokens: 1600,
+          temperature: 0.75,
+        }
+      );
+      const extras = normalizeQuizItems(extraRaw, missing);
+      questions = [...questions, ...extras].slice(0, 10);
+    } catch {
+      // Fall back to existing valid items if top-up fails
+    }
+  }
+
+  if (questions.length < 3) {
+    return {
+      questions: buildDemoQuizQuestions(params.subject, params.detectedQuestion),
+      modelUsed: `${modelUsed} (fallback)`,
+      isDemo: true,
+    };
+  }
+
+  return { questions, modelUsed, isDemo: false };
 }

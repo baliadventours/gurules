@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Send,
+  Trophy,
   UserRound,
   X,
   XCircle,
@@ -70,6 +71,7 @@ interface HomeworkChatWorkspaceProps {
   /** Submit handlers */
   onSubmitMessage: () => Promise<void> | void;
   onQuickFollowUp: (text: string) => Promise<void> | void;
+  onStartQuiz: (session: HomeworkSession) => void;
   solveCostCoins: number;
   needsCoins: boolean;
   needsAuth: boolean;
@@ -148,6 +150,7 @@ interface SessionCarouselTurnProps {
   isLatest: boolean;
   isBusy: boolean;
   onQuickFollowUp: (text: string) => Promise<void> | void;
+  onStartQuiz: (session: HomeworkSession) => void;
 }
 
 const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
@@ -159,8 +162,10 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
   isLatest,
   isBusy,
   onQuickFollowUp,
+  onStartQuiz,
 }) => {
   const [traceOpen, setTraceOpen] = useState(false);
+  const [quizDismissed, setQuizDismissed] = useState(false);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
 
@@ -461,6 +466,13 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
                       : `Jawaban pas: ${formatReadableMath(practice.correctAnswer)}`}
                   </p>
                 )}
+                <button
+                  type="button"
+                  onClick={() => onStartQuiz(session)}
+                  className="playful-press mt-3 flex min-h-[40px] w-full items-center justify-center rounded-full bg-[#FFF3E6] px-4 text-xs font-extrabold text-[#9A3412] hover:bg-[#FFE5CC] cursor-pointer"
+                >
+                  Lanjut ke Kuis 10 Soal →
+                </button>
               </article>
             )}
 
@@ -537,6 +549,75 @@ const SessionCarouselTurn: React.FC<SessionCarouselTurnProps> = ({
               ))}
             </div>
           )}
+
+          {/* Friendly 10-question quiz invite card right after finishing a homework item */}
+          {isLatest && (
+            <div className="pt-1">
+              {quizDismissed ? (
+                <button
+                  type="button"
+                  onClick={() => setQuizDismissed(false)}
+                  className="playful-press inline-flex items-center gap-1.5 rounded-full bg-white/85 px-3.5 py-2 text-xs font-bold text-[#C2410C] ring-1 ring-[#F0DAC1] hover:bg-white cursor-pointer"
+                >
+                  <Trophy className="h-3.5 w-3.5 text-[#F97316]" aria-hidden="true" />
+                  <span>
+                    {session.quiz && session.quiz.attemptsCount > 0
+                      ? `Rekor kuis: ${session.quiz.bestScore}/${session.quiz.totalQuestions} · Main lagi?`
+                      : 'Mau coba kuis 10 soal mirip?'}
+                  </span>
+                </button>
+              ) : (
+                <div className="flex items-start gap-2.5">
+                  <img
+                    src={MASCOT_IMAGES.celebrate}
+                    alt=""
+                    aria-hidden="true"
+                    className="mt-0.5 h-10 w-10 shrink-0 object-contain mascot-shadow-soft"
+                  />
+                  <div className="flex-1 rounded-[24px] rounded-tl-md bg-white p-4 shadow-[0_10px_26px_-14px_rgba(120,53,15,0.2)] ring-1 ring-[#F3DFC8]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-display text-sm font-bold text-[#1C1612]">
+                        Mau coba 10 soal mirip?
+                      </p>
+                      {session.quiz && session.quiz.attemptsCount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#047857] tabular-nums">
+                          <Trophy className="h-3 w-3" aria-hidden="true" />
+                          {session.quiz.bestScore}/{session.quiz.totalQuestions}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#5C4938]">
+                      Pilihan ganda A–D acak sesuai soal tadi (±2 menit, gratis).
+                      {!session.quiz?.bonusClaimed
+                        ? ' Dapat skor ≥ 8/10 bonus +1 koin!'
+                        : ' Rekor terbaikmu tersimpan di Riwayat.'}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onStartQuiz(session)}
+                        className="playful-press inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#1C1612] px-4 text-xs font-bold text-white hover:bg-[#2C231D] whitespace-nowrap cursor-pointer"
+                      >
+                        <Trophy className="h-3.5 w-3.5 text-[#FDBA74]" aria-hidden="true" />
+                        <span>
+                          {session.quiz && session.quiz.attemptsCount > 0
+                            ? 'Main Lagi · 10 Soal'
+                            : 'Mulai Kuis 10 Soal'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuizDismissed(true)}
+                        className="playful-press inline-flex min-h-[40px] items-center justify-center rounded-full bg-[#FFF3E6] px-4 text-xs font-bold text-[#9A3412] hover:bg-[#FFE5CC] whitespace-nowrap cursor-pointer"
+                      >
+                        Nanti dulu
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -563,6 +644,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
   onTriggerGallery,
   onSubmitMessage,
   onQuickFollowUp,
+  onStartQuiz,
   solveCostCoins,
   needsCoins,
   needsAuth,
@@ -779,6 +861,7 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                   isLatest={idx === threadSessions.length - 1 && !pendingTurn}
                   isBusy={isBusy}
                   onQuickFollowUp={onQuickFollowUp}
+                  onStartQuiz={onStartQuiz}
                   onZoomImage={(url) => setZoomUrl(url)}
                   onOpenDetail={(s, ans) => setDetailSheet({ session: s, answer: ans })}
                 />
@@ -1260,6 +1343,19 @@ export const HomeworkChatWorkspace: React.FC<HomeworkChatWorkspaceProps> = ({
                   <p className="mt-1">{formatReadableMath(detailSheet.answer.tutorTip)}</p>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailSheet.session;
+                  setDetailSheet(null);
+                  onStartQuiz(target);
+                }}
+                className="playful-press flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[#1C1612] px-6 text-sm font-bold text-white shadow-sm hover:bg-[#2C231D] cursor-pointer"
+              >
+                <Trophy className="h-4 w-4 text-[#FDBA74]" aria-hidden="true" />
+                <span>Tes Pemahaman · Kuis 10 Soal</span>
+              </button>
             </div>
           </div>
         </div>

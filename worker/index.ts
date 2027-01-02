@@ -12,6 +12,7 @@ import {
 } from '../src/shared/binderpay.ts';
 import {
   answerFollowUpWithCloudflareAI,
+  generateQuizWithCloudflareAI,
   getCloudflareAIMode,
   solveHomeworkWithCloudflareAI,
   type CloudflareAIEnv,
@@ -92,10 +93,13 @@ import type {
   FollowUpEntry,
   HomeworkAnswer,
   HomeworkInputMode,
+  HomeworkQuizState,
   HomeworkSession,
   PaymentMethodId,
   PaymentOrder,
   PaymentOrderStatus,
+  QuizAttemptSummary,
+  QuizLetter,
   StudentProfile,
   SubjectOption,
 } from '../src/shared/types.ts';
@@ -277,6 +281,7 @@ interface HomeworkRow {
   status: 'processing' | 'done' | 'error';
   answer_json: string | null;
   followups_json: string;
+  quiz_json?: string | null;
   model_used: string | null;
   coins_spent: number;
   is_demo: number;
@@ -338,6 +343,7 @@ async function ensureSchema(db: D1Database): Promise<void> {
       status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'done', 'error')),
       answer_json TEXT,
       followups_json TEXT NOT NULL DEFAULT '[]',
+      quiz_json TEXT,
       model_used TEXT,
       coins_spent INTEGER NOT NULL DEFAULT 0,
       is_demo INTEGER NOT NULL DEFAULT 0,
@@ -448,6 +454,7 @@ async function ensureSchema(db: D1Database): Promise<void> {
     .run()
     .catch(() => {});
   await db.prepare('ALTER TABLE homework_sessions ADD COLUMN coins_spent INTEGER NOT NULL DEFAULT 0').run().catch(() => {});
+  await db.prepare('ALTER TABLE homework_sessions ADD COLUMN quiz_json TEXT').run().catch(() => {});
   await db.prepare('ALTER TABLE students ADD COLUMN whatsapp TEXT').run().catch(() => {});
   await db.prepare('ALTER TABLE students ADD COLUMN password_hash TEXT').run().catch(() => {});
   await db.prepare('ALTER TABLE students ADD COLUMN password_salt TEXT').run().catch(() => {});
@@ -715,6 +722,7 @@ function mapHomeworkRow(row: HomeworkRow): HomeworkSession {
     status: row.status,
     answer: safeJsonParse<HomeworkAnswer | null>(row.answer_json, null),
     followUps: safeJsonParse<FollowUpEntry[]>(row.followups_json, []),
+    quiz: safeJsonParse<HomeworkQuizState | null>(row.quiz_json, null),
     modelUsed: row.model_used,
     coinsSpent: typeof row.coins_spent === 'number' ? row.coins_spent : 0,
     isDemo: Boolean(row.is_demo),
@@ -2153,7 +2161,7 @@ async function handleApiRequest(
           return jsonResponse({ error: 'Yuk daftar dulu ya.' }, 401);
         }
         const { results } = await env.DB.prepare(
-          `SELECT id, student_id, subject, input_mode, question_text, image_key, image_mime, status, answer_json, followups_json, model_used, coins_spent, is_demo, error_message, created_at, updated_at
+          `SELECT id, student_id, subject, input_mode, question_text, image_key, image_mime, status, answer_json, followups_json, quiz_json, model_used, coins_spent, is_demo, error_message, created_at, updated_at
            FROM homework_sessions
            WHERE student_id = ?
            ORDER BY created_at DESC
@@ -2457,6 +2465,193 @@ async function handleApiRequest(
         return jsonResponse({ entry, followUps: updatedFollowUps, isDemo: reply.isDemo });
       }
 
+      // POST /api/homework/:id/quiz/generate (free!)
+      const quizGenMatch = pathname.match(/^\/api\/homework\/([^/]+)\/quiz\/generate$/);
+      if (quizGenMatch && method === 'POST') {
+        const student = await getAuthenticatedStudent(request, env);
+        if (!student) {
+          return jsonResponse({ error: 'Yuk daftar dulu ya.' }, 401);
+        }
+        const sessionId = decodeURIComponent(quizGenMatch[1]);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const forceNew = Boolean(body.forceNew);
+
+        const row = await env.DB.prepare(
+          'SELECT id, student_id, subject, input_mode, question_text, image_key, image_mime, status, answer_json, followups_json, quiz_json, model_used, coins_spent, is_demo, error_message, created_at, updated_at FROM homework_sessions WHERE id = ? AND student_id = ? LIMIT 1'
+        )
+          .bind(sessionId, student.id)
+          .first<HomeworkRow>();
+
+        if (!row) {
+          return jsonResponse({ error: 'Sesi PR nggak ketemu.' }, 404);
+        }
+
+        const existingQuiz = safeJsonParse<HomeworkQuizState | null>(row.quiz_json, null);
+        if (
+          !forceNew &&
+          existingQuiz &&
+          Array.isArray(existingQuiz.questions) &&
+          existingQuiz.questions.length >= 10
+        ) {
+          return jsonResponse({ quiz: existingQuiz, session: mapHomeworkRow(row) });
+        }
+
+        const answer = safeJsonParse<HomeworkAnswer | null>(row.answer_json, null);
+        const generated = await generateQuizWithCloudflareAI(env, {
+          student,
+          subject: row.subject,
+          detectedQuestion: answer?.detectedQuestion || row.question_text || row.subject,
+          shortAnswer: answer?.shortAnswer || '',
+          formulas: answer?.formulas || [],
+          tutorTip: answer?.tutorTip || '',
+        });
+
+        const now = new Date().toISOString();
+        const nextQuiz: HomeworkQuizState = {
+          questions: generated.questions,
+          bestScore: existingQuiz?.bestScore ?? 0,
+          totalQuestions: generated.questions.length,
+          attemptsCount: existingQuiz?.attemptsCount ?? 0,
+          bonusClaimed: existingQuiz?.bonusClaimed ?? false,
+          lastAttempt: existingQuiz?.lastAttempt ?? null,
+          generatedAt: now,
+          isDemo: generated.isDemo,
+        };
+
+        await env.DB.prepare(
+          'UPDATE homework_sessions SET quiz_json = ?, updated_at = ? WHERE id = ? AND student_id = ?'
+        )
+          .bind(JSON.stringify(nextQuiz), now, sessionId, student.id)
+          .run();
+
+        const updatedRow: HomeworkRow = {
+          ...row,
+          quiz_json: JSON.stringify(nextQuiz),
+          updated_at: now,
+        };
+
+        return jsonResponse({ quiz: nextQuiz, session: mapHomeworkRow(updatedRow) });
+      }
+
+      // POST /api/homework/:id/quiz/complete (authoritative scoring + +1 bonus coin once per PR if >= 8/10)
+      const quizCompleteMatch = pathname.match(/^\/api\/homework\/([^/]+)\/quiz\/complete$/);
+      if (quizCompleteMatch && method === 'POST') {
+        const student = await getAuthenticatedStudent(request, env);
+        if (!student) {
+          return jsonResponse({ error: 'Yuk daftar dulu ya.' }, 401);
+        }
+        const sessionId = decodeURIComponent(quizCompleteMatch[1]);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const isRetryWrongOnly = Boolean(body.isRetryWrongOnly);
+
+        const row = await env.DB.prepare(
+          'SELECT id, student_id, subject, input_mode, question_text, image_key, image_mime, status, answer_json, followups_json, quiz_json, model_used, coins_spent, is_demo, error_message, created_at, updated_at FROM homework_sessions WHERE id = ? AND student_id = ? LIMIT 1'
+        )
+          .bind(sessionId, student.id)
+          .first<HomeworkRow>();
+
+        if (!row) {
+          return jsonResponse({ error: 'Sesi PR nggak ketemu.' }, 404);
+        }
+
+        const quiz = safeJsonParse<HomeworkQuizState | null>(row.quiz_json, null);
+        if (!quiz || !Array.isArray(quiz.questions) || quiz.questions.length === 0) {
+          return jsonResponse({ error: 'Kuis belum siap. Mulai kuis dulu ya!' }, 404);
+        }
+
+        const rawAnswers = Array.isArray(body.answers) ? body.answers : [];
+        const answerMap = new Map<string, QuizLetter>();
+        for (const raw of rawAnswers) {
+          if (!raw || typeof raw !== 'object') continue;
+          const item = raw as Record<string, unknown>;
+          const qId = String(item.questionId ?? '').trim();
+          const letter = String(item.selectedLetter ?? '').trim().toUpperCase();
+          if (qId && (letter === 'A' || letter === 'B' || letter === 'C' || letter === 'D')) {
+            answerMap.set(qId, letter);
+          }
+        }
+
+        const evalQuestions = isRetryWrongOnly
+          ? quiz.questions.filter((q) => answerMap.has(q.id))
+          : quiz.questions;
+        const total = evalQuestions.length || quiz.questions.length;
+        let score = 0;
+        const wrongIndexes: number[] = [];
+
+        evalQuestions.forEach((q, idx) => {
+          const picked = answerMap.get(q.id);
+          if (picked === q.correctLetter) {
+            score += 1;
+          } else {
+            wrongIndexes.push(idx);
+          }
+        });
+
+        const now = new Date().toISOString();
+        let bonusCoinsAwarded = 0;
+        let nextCoins = student.coins;
+        let nextFreeCoins = student.freeCoins;
+
+        if (!isRetryWrongOnly && total >= 10 && score >= 8 && !quiz.bonusClaimed) {
+          bonusCoinsAwarded = 1;
+          quiz.bonusClaimed = true;
+          await env.DB.prepare(
+            'UPDATE students SET coins = coins + ?, free_coins = free_coins + ?, updated_at = ? WHERE id = ?'
+          )
+            .bind(bonusCoinsAwarded, bonusCoinsAwarded, now, student.id)
+            .run();
+          const balRow = await env.DB.prepare(
+            'SELECT coins, free_coins FROM students WHERE id = ? LIMIT 1'
+          )
+            .bind(student.id)
+            .first<{ coins: number; free_coins: number }>();
+          nextCoins = balRow?.coins ?? student.coins + bonusCoinsAwarded;
+          nextFreeCoins = balRow?.free_coins ?? (student.freeCoins ?? 0) + bonusCoinsAwarded;
+          await insertCoinTx(env.DB, {
+            studentId: student.id,
+            type: 'welcome_bonus',
+            amount: bonusCoinsAwarded,
+            balanceAfter: nextCoins,
+            description: `Bonus Kuis 10 Soal (${row.subject} · Skor ${score}/${total})`,
+            packageId: null,
+            paymentMethod: null,
+            priceIdr: null,
+            isSandbox: false,
+            createdAt: now,
+          });
+        }
+
+        const summary: QuizAttemptSummary = {
+          score,
+          total,
+          wrongIndexes,
+          completedAt: now,
+          bonusCoinsAwarded,
+        };
+
+        if (!isRetryWrongOnly) {
+          quiz.attemptsCount = (quiz.attemptsCount ?? 0) + 1;
+          quiz.bestScore = Math.max(quiz.bestScore ?? 0, score);
+          quiz.totalQuestions = total;
+          quiz.lastAttempt = summary;
+        }
+
+        await env.DB.prepare(
+          'UPDATE homework_sessions SET quiz_json = ?, updated_at = ? WHERE id = ? AND student_id = ?'
+        )
+          .bind(JSON.stringify(quiz), now, sessionId, student.id)
+          .run();
+
+        return jsonResponse({
+          summary,
+          quiz,
+          coins: nextCoins,
+          freeCoins: nextFreeCoins,
+          paidCoins: student.paidCoins,
+          bonusCoinsAwarded,
+        });
+      }
+
       // GET / DELETE /api/homework/:id
       const itemMatch = pathname.match(/^\/api\/homework\/([^/]+)$/);
       if (itemMatch) {
@@ -2468,7 +2663,7 @@ async function handleApiRequest(
 
         if (method === 'GET') {
           const row = await env.DB.prepare(
-            'SELECT id, student_id, subject, input_mode, question_text, image_key, image_mime, status, answer_json, followups_json, model_used, coins_spent, is_demo, error_message, created_at, updated_at FROM homework_sessions WHERE id = ? AND student_id = ? LIMIT 1'
+            'SELECT id, student_id, subject, input_mode, question_text, image_key, image_mime, status, answer_json, followups_json, quiz_json, model_used, coins_spent, is_demo, error_message, created_at, updated_at FROM homework_sessions WHERE id = ? AND student_id = ? LIMIT 1'
           )
             .bind(sessionId, student.id)
             .first<HomeworkRow>();

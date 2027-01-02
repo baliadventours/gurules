@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, FileText, Trash2 } from 'lucide-react';
+import { BookOpen, FileText, Trash2, Trophy } from 'lucide-react';
 import { cleanHomeworkAnswer } from '../shared/cleanAnswer.ts';
 import { formatReadableMath } from '../shared/formatMath.ts';
 import type { HomeworkSession } from '../shared/types.ts';
@@ -158,11 +158,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 <HistoryThumbnail imageUrl={item.imageUrl} subject={item.subject} />
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-[#64748B]">
-                    {item.subject} · {formatDate(item.createdAt)}
-                    {item.coinsSpent > 0 ? ` · ${item.coinsSpent} Koin` : ''}
-                    {item.isDemo ? ' · Contoh lokal' : ''}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#64748B]">
+                    <span>
+                      {item.subject} · {formatDate(item.createdAt)}
+                      {item.coinsSpent > 0 ? ` · ${item.coinsSpent} Koin` : ''}
+                      {item.isDemo ? ' · Contoh lokal' : ''}
+                    </span>
+                    {item.quiz && item.quiz.attemptsCount > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-extrabold text-[#047857] tabular-nums">
+                        <Trophy className="h-2.5 w-2.5" aria-hidden="true" />
+                        Kuis {item.quiz.bestScore}/{item.quiz.totalQuestions}
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-0.5 truncate font-display text-base text-[#182233]">
                     {previewText}
                   </p>

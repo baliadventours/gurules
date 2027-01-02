@@ -13,6 +13,7 @@ import { ImageCropModal } from './components/ImageCropModal.tsx';
 import { MASCOT_IMAGES } from './components/MascotAssets.ts';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { PublicLegalPage, type PublicLegalSection } from './components/PublicLegalPage.tsx';
+import { QuizModal } from './components/QuizModal.tsx';
 import { RewardedAdModal } from './components/RewardedAdModal.tsx';
 import {
   RegistrationWelcomeView,
@@ -40,9 +41,12 @@ import type {
   CoinPackage,
   CoinTransaction,
   HomeworkInputMode,
+  HomeworkQuizState,
   HomeworkSession,
   PaymentMethodId,
   PaymentOrder,
+  QuizAttemptSummary,
+  QuizLetter,
   StudentProfile,
   SubjectOption,
 } from './shared/types.ts';
@@ -226,6 +230,7 @@ export function App() {
 
   // Profile modal
   const [profileOpen, setProfileOpen] = useState(false);
+  const [quizSession, setQuizSession] = useState<HomeworkSession | null>(null);
 
   const closeAdminPanel = useCallback(() => {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
@@ -1087,6 +1092,7 @@ export function App() {
           onTriggerGallery={handleGalleryTrigger}
           onSubmitMessage={() => handleSubmitChatMessage()}
           onQuickFollowUp={(prompt) => handleSubmitChatMessage(prompt)}
+          onStartQuiz={(sess) => setQuizSession(sess)}
           solveCostCoins={solveCostCoins}
           needsCoins={needsCoins}
           needsAuth={needsAuth}
@@ -1267,6 +1273,73 @@ export function App() {
         }
         onClose={() => setAdSession(null)}
         onClaim={handleClaimAdReward}
+      />
+
+      <QuizModal
+        isOpen={Boolean(quizSession)}
+        session={quizSession}
+        studentName={student.name}
+        onClose={() => setQuizSession(null)}
+        onGenerateQuiz={async (sessionId, forceNew) => {
+          const data = await apiRequest<{ quiz: HomeworkQuizState }>(
+            `/api/homework/${encodeURIComponent(sessionId)}/quiz/generate`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ forceNew }),
+              timeoutMs: 45_000,
+            }
+          );
+          return data.quiz;
+        }}
+        onCompleteQuiz={async (sessionId, payload) => {
+          return apiRequest<{
+            summary: QuizAttemptSummary;
+            quiz: HomeworkQuizState;
+            coins: number;
+            freeCoins: number;
+            paidCoins: number;
+          }>(`/api/homework/${encodeURIComponent(sessionId)}/quiz/complete`, {
+            method: 'POST',
+            body: JSON.stringify(payload as {
+              answers: Array<{ questionId: string; selectedLetter: QuizLetter }>;
+              isRetryWrongOnly: boolean;
+            }),
+          });
+        }}
+        onSessionUpdated={(sessionId, updatedQuiz: HomeworkQuizState, coinsUpdate) => {
+          const now = new Date().toISOString();
+          setThreadSessions((prev) =>
+            prev.map((item) =>
+              item.id === sessionId
+                ? { ...item, quiz: updatedQuiz, updatedAt: now }
+                : item
+            )
+          );
+          setHistorySessions((prev) =>
+            prev.map((item) =>
+              item.id === sessionId
+                ? { ...item, quiz: updatedQuiz, updatedAt: now }
+                : item
+            )
+          );
+          setQuizSession((prev) =>
+            prev && prev.id === sessionId
+              ? { ...prev, quiz: updatedQuiz, updatedAt: now }
+              : prev
+          );
+          if (coinsUpdate) {
+            setStudent((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    coins: coinsUpdate.coins,
+                    freeCoins: coinsUpdate.freeCoins,
+                    paidCoins: coinsUpdate.paidCoins,
+                  }
+                : prev
+            );
+          }
+        }}
       />
     </>
   );
